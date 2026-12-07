@@ -30,7 +30,8 @@
       "markdown": true,
       "cornerRadius": 14,
       "shadow": 0.18,
-      "backdrop": 0.72
+      "backdrop": 0.72,
+      "prefix": "ctrl+space"
     },
     "schema": [
       {
@@ -102,6 +103,13 @@
         "label": "Board background",
         "description": "How solid the background of the board is, 0.2 to 1. Below 1 the desktop shows through.",
         "defaultValue": 0.72
+      },
+      {
+        "key": "prefix",
+        "type": "string",
+        "label": "Key binding prefix",
+        "description": "Key pressed before the board's key bindings, such as ctrl+space or ctrl+b. It needs ctrl or alt.",
+        "defaultValue": "ctrl+space"
       }
     ]
   }

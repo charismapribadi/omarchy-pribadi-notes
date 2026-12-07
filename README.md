@@ -52,15 +52,52 @@ omarchy bar put io.github.charismapribadi.pribadi-notes --section right
 | --- | --- |
 | Open the board | Click the bar icon |
 | Close it | `Esc`, the close button, or click an empty spot |
-| New note | **New note**, `Ctrl+N`, or middle-click the bar icon |
-| Search | `/` or `Ctrl+F` |
-| Edit a note | Click its text, or select it and press `Enter` |
-| Bold, italic, code while editing | `Ctrl+B`, `Ctrl+I`, `Ctrl+E`, or the note's buttons |
+| New note | **New note**, or middle-click the bar icon |
+| Edit a note | Click its text |
 | Finish editing | `Esc`, or click elsewhere |
 | Tick a task | Click its checkbox |
-| Move between notes | Arrow keys or `h` `j` `k` `l` |
-| Edit the selected note | `Enter` or `Ctrl+E` |
-| Delete the selected note | `Delete` or `x`, twice |
+| See the key bindings | The **?** button |
+
+## Key bindings
+
+Press the prefix, `CTRL + SPACE`, release it, then press one key, as in Herdr or tmux. A strip under the board shows the main choices while it waits. The prefix works while you are writing too, so a note can be pinned or recolored without leaving it. "The note" is the one being written, or the one selected on the board.
+
+| After the prefix | Does |
+| --- | --- |
+| `c` | New note |
+| `/` | Search |
+| `e` | Edit the note, or finish |
+| `p` | Pin or unpin it |
+| `z` | Wide or narrow |
+| `m` | Show its source or the rendered note |
+| `1` … `8` | Color: yellow, pink, blue, green, orange, purple, gray, charcoal |
+| `x` | Delete it; press `x` again to confirm |
+| `s` | Settings |
+| `?` | Cheatsheet |
+| `q` | Close the board |
+| `Esc` | Cancel |
+
+Without the prefix:
+
+| On the board | Does |
+| --- | --- |
+| Arrow keys or `h` `j` `k` `l` | Select a note |
+| `Enter` | Edit it |
+| `/` or `Ctrl+F` | Search |
+| `Ctrl+N` | New note |
+| `Delete` or `x`, twice | Delete it |
+| `?` | Cheatsheet |
+| `Esc` | Back, or close |
+
+While writing: `Ctrl+B` bold, `Ctrl+I` italic, `Ctrl+E` or `Esc` finish.
+
+To change the prefix, add `prefix` to the widget's entry in `~/.config/omarchy/shell.json`. It needs `ctrl` or `alt`, with a letter, a digit or `space`:
+
+```json
+{ "id": "io.github.charismapribadi.pribadi-notes", "prefix": "ctrl+b" }
+```
+
+The prefix takes the place of whatever that combination did while writing: with `ctrl+b`, bold is left to its button.
 
 Hover a note for its buttons: pin, color, wide or narrow, show the source and delete. While you edit, they change to bold, italic, checklist, bullet list and code.
 
@@ -156,7 +193,7 @@ The command talks to the running shell, so the shell must be up and the plugin e
 
 ## Style settings
 
-Press the style button on the board. Changes apply at once and are saved with the widget's entry in `~/.config/omarchy/shell.json`.
+Press the style button on the board; the sliders change only when clicked or dragged, never by scrolling. Changes apply at once and are saved with the widget's entry in `~/.config/omarchy/shell.json`.
 
 | Setting | Key | Default |
 | --- | --- | --- |
@@ -170,6 +207,7 @@ Press the style button on the board. Changes apply at once and are saved with th
 | Corner rounding, 0 to 24; -1 follows the theme | `cornerRadius` | `14` |
 | Shadow, 0 to 0.6 | `shadow` | `0.18` |
 | How solid the board's background is, 0.2 to 1 | `backdrop` | `0.72` |
+| Prefix of the [key bindings](#key-bindings); not on the Style view | `prefix` | `ctrl+space` |
 
 To change one by hand, add it to the entry:
 
@@ -217,6 +255,7 @@ node --test tests/*.test.mjs     # logic and command line (needs Node.js and jq)
 omarchy plugin validate .
 dev/preview.sh board             # render the board to an image, off screen
 dev/preview.sh edit              # check that editing a note keeps its text
+dev/preview.sh keys              # check the key bindings and the sliders
 ```
 
 `dev/preview.sh --help` lists every scene. Pure logic lives in `lib/`, shared QML in `components/` and the agent skill in `skills/`. `scripts/integrations.sh` installs and removes the optional extras. `scripts/prepare-storage.sh` makes the notes folder private before first use, and `Store.qml` is the only thing that saves notes.

@@ -75,7 +75,8 @@ BarWidget {
     store: root.store
     cfg: root.cfg
     onSettingChanged: function(key, value) { root.applySetting(key, value) }
-    onResetRequested: root.applySettings({})
+    // The style goes back to its defaults; the keys stay as the user set them.
+    onResetRequested: root.applySettings({ prefix: root.cfg.prefix })
   }
 
   WidgetButton {

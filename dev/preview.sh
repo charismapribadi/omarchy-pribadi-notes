@@ -20,6 +20,9 @@
 #   dusk    the dark palette, square corners, a bigger font
 #   huge    a note of the longest length, to catch a layout that stalls
 #   edit    opens, types in and closes a note, and checks its text survives
+#   help    the cheatsheet
+#   prefix  the hint shown after the prefix key
+#   keys    presses the key bindings and turns the wheel on a slider, and checks
 #   showcase  the picture in preview.png: dev/preview.sh showcase --out preview.png
 #
 # A panel is a layer-shell surface, which only the compositor can show, so
@@ -47,7 +50,7 @@ while (( $# )); do
   esac
 done
 case $scene in
-  board|narrow|search|write|style|plain|empty|error|dusk|huge|edit|showcase) ;;
+  board|narrow|search|write|style|plain|empty|error|dusk|huge|edit|help|prefix|keys|showcase) ;;
   *) echo "dev/preview.sh: no scene '$scene'" >&2; exit 2 ;;
 esac
 [[ -n $out ]] || out="${TMPDIR:-/tmp}/pribadi-notes-$scene.png"
@@ -120,8 +123,8 @@ grep -oE "PREVIEW_SAVED .*" "$work/log" | sed 's/^PREVIEW_SAVED //'
 check=$(grep -oE "PREVIEW_CHECK .*" "$work/log" | sed 's/^PREVIEW_CHECK //')
 if [[ -n $check ]]; then
   echo "$check"
-  [[ $check == "edit ok" ]]
-elif [[ $scene == edit ]]; then
-  echo "dev/preview.sh: the edit check did not run" >&2
+  [[ $check == "edit ok" || $check == "keys ok" ]]
+elif [[ $scene == edit || $scene == keys ]]; then
+  echo "dev/preview.sh: the $scene check did not run" >&2
   exit 1
 fi

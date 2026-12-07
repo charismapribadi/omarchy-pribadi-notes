@@ -23,7 +23,8 @@ test("normalize keeps values that are in range", () => {
     markdown: false,
     cornerRadius: 8,
     shadow: 0.5,
-    backdrop: 0.9
+    backdrop: 0.9,
+    prefix: "ctrl+b"
   }
   assert.deepEqual(normalize(raw), {
     palette: "dusk",
@@ -35,7 +36,8 @@ test("normalize keeps values that are in range", () => {
     markdown: false,
     cornerRadius: 8,
     shadow: 0.5,
-    backdrop: 0.9
+    backdrop: 0.9,
+    prefix: "ctrl+b"
   })
 })
 

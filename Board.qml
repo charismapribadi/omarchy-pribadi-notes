@@ -4,6 +4,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "./components"
 import "./lib/Glyphs.mjs" as Glyphs
+import "./lib/Keymap.mjs" as Keymap
 import "./lib/Notes.mjs" as Notes
 import "./lib/Settings.mjs" as Settings
 
@@ -49,6 +50,10 @@ Item {
   // Where the keyboard cursor is, as an index into the notes; -1 for nowhere.
   property int cursorIndex: -1
   property alias query: searchInput.text
+  // The cheatsheet is over the board.
+  property bool helpOpen: false
+  // The prefix was pressed and a key is awaited.
+  readonly property alias prefixPending: prefixKeys.pending
   // Keys go to a text field of the panel rather than to the board.
   readonly property bool keysClaimed: editingId !== "" || searchInput.activeFocus
     || (sheet.item && sheet.item.typing === true)
@@ -104,7 +109,8 @@ Item {
   // A click on the empty board puts away what is open, and with nothing open
   // closes the board.
   function dismiss() {
-    if (editingId !== "" || searchInput.activeFocus) focusKeys()
+    if (helpOpen) helpOpen = false
+    else if (editingId !== "" || searchInput.activeFocus) focusKeys()
     else if (view === "style") view = "notes"
     else closeRequested()
   }
@@ -152,6 +158,8 @@ Item {
     id: header
     width: parent.width
     height: board.headerHeight
+    // Stepped back while the cheatsheet is over the board.
+    opacity: board.helpOpen ? 0.2 : 1
 
     Text {
       id: heading
@@ -301,6 +309,11 @@ Item {
       }
 
       Round {
+        glyph: "?"
+        hint: strings.t("action.help").arg(Keymap.label(board.cfg.prefix))
+        onClicked: board.toggleHelp()
+      }
+      Round {
         glyph: board.view === "style" ? Glyphs.BACK : Glyphs.STYLE
         hint: strings.t(board.view === "style" ? "action.back" : "action.style")
         onClicked: {
@@ -331,6 +344,7 @@ Item {
       rightMargin: -board.gap
     }
     clip: true
+    opacity: board.helpOpen ? 0.2 : 1
     contentWidth: width
     contentHeight: Math.max(height, (board.view === "style" ? sheetCard.height
       : (message.visible ? message.implicitHeight : board.gridHeight)) + board.gap)
@@ -468,6 +482,50 @@ Item {
     }
   }
 
+  // -------------------------------------------------------------- key extras
+
+  PrefixKeys {
+    id: prefixKeys
+    sequence: Keymap.sequence(board.cfg.prefix)
+    listening: board.active
+    onCommand: function(name, color) { board.run(name, color) }
+    onHomeless: board.keysRequested()
+    onAbandoned: Qt.callLater(board.leaveUnfocused)
+    onPendingChanged: if (pending) notice.text = ""
+  }
+
+  KeyHint {
+    visible: prefixKeys.pending || notice.text !== ""
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.bottom: parent.bottom
+    z: 20
+    strings: board.strings
+    family: board.sans
+    prefix: board.cfg.prefix || ""
+    message: prefixKeys.pending ? "" : notice.text
+    room: board.width
+  }
+
+  // Why a key did nothing, for a moment.
+  Timer {
+    id: notice
+    property string text: ""
+    interval: 2500
+    onTriggered: text = ""
+  }
+
+  Loader {
+    anchors.fill: parent
+    z: 10
+    active: board.helpOpen
+    sourceComponent: KeyHelp {
+      strings: board.strings
+      family: board.sans
+      prefix: board.cfg.prefix || ""
+      onCloseRequested: board.helpOpen = false
+    }
+  }
+
   // ----------------------------------------------------------------- layout
 
   // The column a note of `span` columns fits best in: the one whose lowest
@@ -593,6 +651,7 @@ Item {
     // A new note must not be one the search hides.
     searchInput.text = ""
     view = "notes"
+    helpOpen = false
     store.addNote({ body: "", color: cfg.defaultColor, pin: false, size: "narrow", focus: true })
   }
 
@@ -615,6 +674,8 @@ Item {
 
   // The panel closed: nothing stays open or half done for the next time.
   function reset() {
+    helpOpen = false
+    notice.text = ""
     for (var i = 0; i < repeater.count; i++) {
       var card = repeater.itemAt(i)
       if (!card) continue
@@ -633,6 +694,7 @@ Item {
   function focusNote(id, mode) {
     var at = store.indexOf(id)
     if (at < 0) return
+    helpOpen = false
     if (view !== "notes") view = "notes"
     if (!Notes.matches(store.get(id).body, query)) searchInput.text = ""
     cursorIndex = at
@@ -663,6 +725,7 @@ Item {
   // --------------------------------------------------------------- keyboard
 
   function startSearch() {
+    helpOpen = false
     if (view !== "notes") view = "notes"
     searchInput.forceActiveFocus()
     searchInput.selectAll()
@@ -688,7 +751,7 @@ Item {
 
   function moveCursor(dx, dy) {
     var shown = shownNotes()
-    if (view !== "notes" || shown.length === 0) return
+    if (helpOpen || view !== "notes" || shown.length === 0) return
     collapse()
     var at = shown.indexOf(cursorIndex)
     if (at < 0) at = dx < 0 || dy < 0 ? shown.length - 1 : 0
@@ -698,13 +761,13 @@ Item {
   }
 
   function activateCursor() {
-    if (view !== "notes" || cursorIndex < 0) return
+    if (helpOpen || view !== "notes" || cursorIndex < 0) return
     var card = repeater.itemAt(cursorIndex)
     if (card) card.begin(-1)
   }
 
   function deleteCurrent() {
-    if (view !== "notes" || cursorIndex < 0) return
+    if (helpOpen || view !== "notes" || cursorIndex < 0) return
     var card = repeater.itemAt(cursorIndex)
     if (card) card.arm()
   }
@@ -712,7 +775,7 @@ Item {
   // Write or preview, for the note in hand: the one being edited, or the one
   // the keyboard cursor is on.
   function toggleWrite() {
-    if (view !== "notes") return
+    if (helpOpen || view !== "notes") return
     var id = editingId
     if (id === "" && cursorIndex >= 0) {
       var cursor = repeater.itemAt(cursorIndex)
@@ -727,6 +790,89 @@ Item {
     } else {
       card.source = false
       card.begin(-1)
+    }
+  }
+
+  function toggleHelp() {
+    if (!helpOpen) focusKeys()
+    helpOpen = !helpOpen
+  }
+
+  function toggleSettings() {
+    focusKeys()
+    view = view === "style" ? "notes" : "style"
+  }
+
+  // Notes whose editor lost the keyboard while a key was awaited.
+  function leaveUnfocused() {
+    for (var i = 0; i < repeater.count; i++) {
+      var card = repeater.itemAt(i)
+      if (card && card.editing && !card.editor.activeFocus) card.finish(false)
+    }
+  }
+
+  // The note a key acts on: the one being written, or the one the keyboard
+  // cursor is on. Null, with a word about it, when there is none in view.
+  function noteInHand() {
+    if (view !== "notes") return null
+    var at = editingId !== "" ? store.indexOf(editingId) : cursorIndex
+    var card = at >= 0 ? repeater.itemAt(at) : null
+    if (card && card.matches) return card
+    notice.text = strings.t("keys.noNote")
+    notice.restart()
+    return null
+  }
+
+  // The cursor stays with a note that a change moved to another place.
+  function follow(id) {
+    cursorIndex = store.indexOf(id)
+    relayout()
+    Qt.callLater(function() { board.scrollTo(board.store.indexOf(id)) })
+  }
+
+  // What a key after the prefix asked for.
+  function run(name, color) {
+    if (name === "help") {
+      toggleHelp()
+      return
+    }
+    helpOpen = false
+    if (name === "close") closeRequested()
+    else if (name === "new") addNote()
+    else if (name === "search") startSearch()
+    else if (name === "settings") toggleSettings()
+    else runOnNote(name, color)
+  }
+
+  function runOnNote(name, color) {
+    var card = noteInHand()
+    if (!card) return
+    var id = card.noteId
+    if (name === "edit") {
+      cursorIndex = card.index
+      toggleWrite()
+    } else if (name === "pin") {
+      store.setPinned(id, !card.pinned)
+      follow(id)
+    } else if (name === "wide") {
+      store.setSize(id, card.wide ? "narrow" : "wide")
+      follow(id)
+    } else if (name === "color") {
+      store.setColor(id, color)
+    } else if (name === "source") {
+      if (!cfg.markdown) return
+      if (card.editing) {
+        card.source = false
+        card.finish(true)
+      } else {
+        card.toggleSource()
+      }
+    } else if (name === "delete") {
+      // Asking first, with the keyboard back on the board, where a second x
+      // answers.
+      cursorIndex = card.index
+      card.finish(true)
+      card.arm()
     }
   }
 }

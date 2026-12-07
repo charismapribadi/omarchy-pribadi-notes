@@ -4,6 +4,7 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "./components"
 
 // The board over the whole of the bar's screen: the desktop dimmed and
 // blurred behind it, the notes in the middle, and the keys that drive them.
@@ -121,29 +122,12 @@ Panel {
         }
       }
 
-      PanelKeyCatcher {
+      BoardKeys {
         id: keys
         anchors.fill: parent
-        blocked: root.board ? root.board.keysClaimed === true : false
-        onCloseRequested: {
-          if (!root.board) root.close()
-          else if (root.board.view === "style") root.board.view = "notes"
-          else if (root.board.query !== "") root.board.query = ""
-          else root.close()
-        }
+        board: root.board
+        onLeave: root.close()
         onTabRequested: function(direction) { root.switchPanel(direction) }
-        onMoveRequested: function(dx, dy) { if (root.board) root.board.moveCursor(dx, dy) }
-        onActivateRequested: if (root.board) root.board.activateCursor()
-        onDeleteRequested: if (root.board) root.board.deleteCurrent()
-        onTextKey: function(text, modifiers) {
-          if (!root.board) return
-          if (text === "/") root.board.startSearch()
-          if (!(modifiers & Qt.ControlModifier)) return
-          // With Ctrl held the text is the control character of the letter.
-          if (text === "\u000e") root.board.addNote()
-          else if (text === "\u0005") root.board.toggleWrite()
-          else if (text === "\u0006") root.board.startSearch()
-        }
 
         Loader {
           id: loader

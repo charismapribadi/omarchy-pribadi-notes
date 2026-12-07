@@ -310,7 +310,9 @@ Item {
         }
         onTextChanged: if (card.editing) card.store.setBody(card.noteId, editor.text)
         // The cursor left the note: the edit is over, wherever the cursor went.
-        onActiveFocusChanged: if (!activeFocus && card.editing) card.finish(false)
+        // The board borrowing the keyboard for the key after its prefix is not
+        // leaving.
+        onActiveFocusChanged: if (!activeFocus && card.editing && !card.owner.prefixPending) card.finish(false)
         Keys.onEscapePressed: function(event) {
           card.finish(true)
           event.accepted = true

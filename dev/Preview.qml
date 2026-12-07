@@ -3,6 +3,7 @@ import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import ".."
+import "../components"
 import "../lib/Settings.mjs" as Settings
 import "./samples.mjs" as Samples
 
@@ -26,6 +27,16 @@ ShellRoot {
   property string checked: ""
   property int step: 0
   property int settle: 0
+  // How often the board asked to be closed.
+  property int closes: 0
+  // The scenes that press keys, which need Qt's test events.
+  readonly property bool pressing: scene === "keys" || scene === "prefix"
+
+  function change(key, value) {
+    var patch = {}
+    patch[key] = value
+    preview.cfg = Settings.merge(preview.cfg, patch)
+  }
 
   // What a scene sets beyond the defaults.
   function sceneSettings() {
@@ -117,11 +128,18 @@ ShellRoot {
       if (scene === "style") board.view = "style"
       if (scene === "search") board.query = "the"
       if (scene === "edit") checked = editCheck()
+      if (scene === "help") board.toggleHelp()
+      if (scene === "prefix") { keyCheck.item.keyClick(Qt.Key_Down); keyCheck.item.prefix() }
       step = 2
       settle = 0
       return
     }
+    if (scene === "keys" && !keyCheck.item.done) {
+      keyCheck.item.advance()
+      return
+    }
     clock.stop()
+    if (scene === "keys") console.log("PREVIEW_CHECK " + keyCheck.item.verdict())
     if (board.view === "notes" && overlap() !== "") console.log("PREVIEW_CHECK " + overlap())
     if (scene === "edit") console.log("PREVIEW_CHECK " + (checked || clickCheck()))
     shot.grabToImage(function(result) {
@@ -139,7 +157,8 @@ ShellRoot {
   }
 
   readonly property int screenWidth: scene === "narrow" ? 720 : 1280
-  readonly property int screenHeight: scene === "style" ? 1100 : scene === "showcase" ? 720 : 800
+  // The keys scene is short, for the settings to have something to scroll.
+  readonly property int screenHeight: scene === "style" ? 1100 : scene === "showcase" ? 720 : scene === "keys" ? 640 : 800
 
   FloatingWindow {
     id: win
@@ -181,19 +200,31 @@ ShellRoot {
         color: Qt.alpha(Commons.Color.popups.background, preview.cfg.backdrop)
       }
 
-      Board {
-        id: board
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.round(Math.max(Style.space(48), parent.height * 0.08))
-        width: Math.min(parent.width - 2 * Style.space(32), Style.space(1180))
-        height: parent.height - y - Style.space(24)
-        store: storage
-        cfg: preview.cfg
-        active: true
-        onSettingChanged: function(key, value) {
-          var patch = {}
-          patch[key] = value
-          preview.cfg = Settings.merge(preview.cfg, patch)
+      BoardKeys {
+        id: home
+        anchors.fill: parent
+        board: board
+        onLeave: preview.closes++
+
+        Board {
+          id: board
+          anchors.horizontalCenter: parent.horizontalCenter
+          y: Math.round(Math.max(Style.space(48), parent.height * 0.08))
+          width: Math.min(parent.width - 2 * Style.space(32), Style.space(1180))
+          height: parent.height - y - Style.space(24)
+          store: storage
+          cfg: preview.cfg
+          active: true
+          onSettingChanged: function(key, value) { preview.change(key, value) }
+          onKeysRequested: home.forceActiveFocus()
+          onCloseRequested: preview.closes++
+        }
+      }
+
+      Loader {
+        id: keyCheck
+        Component.onCompleted: {
+          if (preview.pressing) setSource("KeyCheck.qml", { board: board, storage: storage, preview: preview })
         }
       }
     }
