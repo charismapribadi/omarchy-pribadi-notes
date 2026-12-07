@@ -19,11 +19,14 @@ stop() {
 }
 
 [[ -n $folder ]] || stop "no notes folder was named"
+# Asked before anything touches the folder: a link here would take the change of
+# mode, and every later save, to whatever it points at.
+[[ ! -L $folder ]] || stop "the notes folder is a symbolic link"
 mkdir -p -- "$folder" 2>/dev/null || stop "the notes folder could not be created"
 [[ -O $folder ]] || stop "the notes folder belongs to another account"
 chmod 700 -- "$folder" || stop "the notes folder could not be made private"
 
-# Asked first: every test below would follow a link to whatever it points at.
+# Asked first, for the same reason: every test below would follow a link.
 [[ ! -L $notes ]] || stop "notes.json is a symbolic link"
 
 if [[ -e $notes ]]; then

@@ -105,3 +105,17 @@ test("a file in the place of the folder is refused", (t) => {
 test("no folder named is refused", () => {
   assert.equal(prepare("").stdout, "no notes folder was named\n")
 })
+
+test("a notes folder that is a link is refused before anything touches it", (t) => {
+  const { root, folder } = place(t)
+  const elsewhere = join(root, "elsewhere")
+  mkdirSync(elsewhere)
+  chmodSync(elsewhere, 0o755)
+  mkdirSync(join(folder, ".."), { recursive: true })
+  symlinkSync(elsewhere, folder)
+  const run = prepare(folder)
+  assert.equal(run.status, 1)
+  assert.equal(run.stdout, "the notes folder is a symbolic link\n")
+  assert.equal(mode(elsewhere), 0o755)
+  assert.equal(existsSync(join(elsewhere, "notes.json")), false)
+})

@@ -147,6 +147,8 @@ Options of `add` and `set`:
 
 An id can be shortened to any start of it that only one note has. `list` gives the first line of each note; `show` gives the whole text. The command talks to the running shell, so the shell must be up and the plugin enabled.
 
+The command hands a note's text to the shell in a file in `$XDG_RUNTIME_DIR` that only you can read, never as an argument of another process. Text you type as an argument of the command itself can be seen by other programs while it runs, so pipe anything private.
+
 ## Using the board
 
 | Action | How |
@@ -279,7 +281,7 @@ Code in a rendered note keeps the system monospace font.
 
 ## Your data
 
-Notes are in `$XDG_DATA_HOME/omarchy-pribadi-notes/notes.json`, which is `~/.local/share/omarchy-pribadi-notes/notes.json` unless you changed it. The folder is readable by your user only (`0700`) and the file too (`0600`). They are not encrypted, and any program running as your user can read and change notes, either from the file or through the shell's IPC, so do not keep passwords in them.
+Notes are in `$XDG_DATA_HOME/omarchy-pribadi-notes/notes.json`, which is `~/.local/share/omarchy-pribadi-notes/notes.json` unless you changed it. The folder is readable by your user only (`0700`) and the file too (`0600`). Both have to be real: if the folder or the file is a symbolic link, the plugin leaves it alone and says so. They are not encrypted, and any program running as your user can read and change notes, either from the file or through the shell's IPC, so do not keep passwords in them.
 
 If the file cannot be read as notes, or is not safely yours, the board says why and leaves it untouched.
 

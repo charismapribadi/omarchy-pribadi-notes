@@ -1,4 +1,6 @@
 import QtQuick
+import Quickshell
+import Quickshell.Io
 import qs.Commons
 import "./lib/Notes.mjs" as Notes
 import "./lib/Markdown.mjs" as Markdown
@@ -12,6 +14,10 @@ import "./lib/Palette.mjs" as Palette
 // Every function answers with one line of JSON, { ok: true, ... } or
 // { ok: false, error, message }, so the command line has one thing to parse
 // whichever way the call reached it (the shell's own socket or qs ipc).
+//
+// A function that takes a payload is not given it as text but as the name of a
+// file holding it: the arguments of a process can be read by others, and a
+// payload may hold the text of a note.
 Store {
   id: store
 
@@ -24,16 +30,37 @@ Store {
   function answer(value) { return JSON.stringify(value) }
   function refuse(error, message) { return JSON.stringify({ ok: false, error: error, message: message }) }
 
-  // A payload the command line sent. Anything that is not an object is used as
-  // an empty one: a bad payload asks for the defaults rather than failing.
-  function payloadOf(text) {
+  // Where the command line leaves its request files.
+  readonly property string requestDir: Quickshell.env("XDG_RUNTIME_DIR") + "/omarchy-pribadi-notes"
+
+  property FileView requestFile: FileView {
+    preload: false
+    blockAllReads: true
+    printErrors: false
+  }
+
+  // The object a request file holds, or null.
+  function requestData(name) {
+    // Only a name the command line makes, so there is no way out of the folder.
+    if (!/^request-[A-Za-z0-9]{10}$/.test(String(name))) return null
+    store.requestFile.path = store.requestDir + "/" + name
+    store.requestFile.reload()
+    var text = store.requestFile.text()
+    store.requestFile.path = ""
     var data
     try {
-      data = JSON.parse(String(text || "{}"))
+      data = JSON.parse(text)
     } catch (error) {
-      data = {}
+      return null
     }
-    return data && typeof data === "object" && !Array.isArray(data) ? data : {}
+    return data && typeof data === "object" && !Array.isArray(data) ? data : null
+  }
+
+  // Runs a call on what its request file holds. One that cannot be read is
+  // refused, never taken as empty: an empty "add" would make a note.
+  function withRequest(name, run) {
+    var data = requestData(name)
+    return data ? run(data) : refuse("bad-request", "the request could not be read")
   }
 
   // Brings a note up: opens the panel on the monitor that has the focus (the
@@ -99,78 +126,87 @@ Store {
 
     // The same for the notes that hold every word asked for, as the board's
     // search finds them. payload: { query }.
-    function search(payload: string): string {
-      var query = String(store.payloadOf(payload).query || "").trim()
-      if (query === "") return store.refuse("no-query", "give words to search for")
-      if (store.storageError !== "") return store.refuse("storage", store.storageError)
-      var found = store.list().filter(function(note) { return Notes.matches(note.body, query) })
-      return store.answer({ ok: true, notes: store.summaries(found) })
+    function search(request: string): string {
+      return store.withRequest(request, function(data) {
+        var query = String(data.query || "").trim()
+        if (query === "") return store.refuse("no-query", "give words to search for")
+        if (store.storageError !== "") return store.refuse("storage", store.storageError)
+        var found = store.list().filter(function(note) { return Notes.matches(note.body, query) })
+        return store.answer({ ok: true, notes: store.summaries(found) })
+      })
     }
 
     // One note with its whole text. payload: { id }.
-    function read(payload: string): string {
-      var found = store.named(store.payloadOf(payload))
-      return found.error || store.answer({ ok: true, note: found.note })
+    function read(request: string): string {
+      return store.withRequest(request, function(data) {
+        var found = store.named(data)
+        return found.error || store.answer({ ok: true, note: found.note })
+      })
     }
 
     // payload: { body, color?, pin?, size?, open? }. open is "write" to bring
     // the new note up ready to type in, "preview" to bring it up rendered, or
     // false to leave the panel as it is.
-    function add(payload: string): string {
-      var data = store.payloadOf(payload)
-      if (store.storageError !== "") return store.refuse("storage", store.storageError)
-      if (store.notes.count >= Notes.MAX_NOTES) {
-        return store.refuse("too-many", "the board holds at most " + Notes.MAX_NOTES + " notes")
-      }
-      var bad = store.invalid(data)
-      if (bad) return bad
-      var note = store.addNote({ body: data.body, color: data.color, pin: data.pin === true, size: data.size, focus: false })
-      if (!note) return store.refuse("storage", store.storageError)
-      if (data.open === "write" || data.open === "preview") store.reveal(note.id, data.open)
-      return store.answer({ ok: true, id: note.id, note: note })
+    function add(request: string): string {
+      return store.withRequest(request, function(data) {
+        if (store.storageError !== "") return store.refuse("storage", store.storageError)
+        if (store.notes.count >= Notes.MAX_NOTES) {
+          return store.refuse("too-many", "the board holds at most " + Notes.MAX_NOTES + " notes")
+        }
+        var bad = store.invalid(data)
+        if (bad) return bad
+        var note = store.addNote({ body: data.body, color: data.color, pin: data.pin === true, size: data.size, focus: false })
+        if (!note) return store.refuse("storage", store.storageError)
+        if (data.open === "write" || data.open === "preview") store.reveal(note.id, data.open)
+        return store.answer({ ok: true, id: note.id, note: note })
+      })
     }
 
     // payload: { id, body?, append?, color?, pin?, size?, ifUpdated?, open? }.
     // A field left out is left as it is. append adds lines to the end of the
     // text. ifUpdated refuses the change when the note has been edited since
     // the time given.
-    function update(payload: string): string {
-      var data = store.payloadOf(payload)
-      var found = store.named(data)
-      if (found.error) return found.error
-      var id = found.note.id
-      if (data.ifUpdated !== undefined && data.ifUpdated !== found.note.updated) {
-        return store.refuse("changed", "the note was edited in the meantime")
-      }
-      if (data.append !== undefined) {
-        data.body = found.note.body === "" ? String(data.append) : found.note.body.replace(/\n+$/, "") + "\n" + data.append
-      }
-      var bad = store.invalid(data)
-      if (bad) return bad
-      if (data.body !== undefined) store.setBody(id, data.body)
-      if (data.color !== undefined) store.setColor(id, data.color)
-      if (data.size !== undefined) store.setSize(id, data.size)
-      if (data.pin !== undefined) store.setPinned(id, data.pin === true)
-      if (data.open === "write" || data.open === "preview") store.reveal(id, data.open)
-      return store.answer({ ok: true, id: id, note: store.get(id) })
+    function update(request: string): string {
+      return store.withRequest(request, function(data) {
+        var found = store.named(data)
+        if (found.error) return found.error
+        var id = found.note.id
+        if (data.ifUpdated !== undefined && data.ifUpdated !== found.note.updated) {
+          return store.refuse("changed", "the note was edited in the meantime")
+        }
+        if (data.append !== undefined) {
+          data.body = found.note.body === "" ? String(data.append) : found.note.body.replace(/\n+$/, "") + "\n" + data.append
+        }
+        var bad = store.invalid(data)
+        if (bad) return bad
+        if (data.body !== undefined) store.setBody(id, data.body)
+        if (data.color !== undefined) store.setColor(id, data.color)
+        if (data.size !== undefined) store.setSize(id, data.size)
+        if (data.pin !== undefined) store.setPinned(id, data.pin === true)
+        if (data.open === "write" || data.open === "preview") store.reveal(id, data.open)
+        return store.answer({ ok: true, id: id, note: store.get(id) })
+      })
     }
 
     // payload: { id }. The note that was removed comes back in the answer.
-    function remove(payload: string): string {
-      var found = store.named(store.payloadOf(payload))
-      if (found.error) return found.error
-      store.removeNote(found.note.id)
-      return store.answer({ ok: true, id: found.note.id, note: found.note })
+    function remove(request: string): string {
+      return store.withRequest(request, function(data) {
+        var found = store.named(data)
+        if (found.error) return found.error
+        store.removeNote(found.note.id)
+        return store.answer({ ok: true, id: found.note.id, note: found.note })
+      })
     }
 
     // Brings a note up in the panel. payload: { id, mode? } ("write", the
     // default, or "preview").
-    function show(payload: string): string {
-      var data = store.payloadOf(payload)
-      var found = store.named(data)
-      if (found.error) return found.error
-      store.reveal(found.note.id, data.mode === "preview" ? "preview" : "write")
-      return store.answer({ ok: true, id: found.note.id })
+    function show(request: string): string {
+      return store.withRequest(request, function(data) {
+        var found = store.named(data)
+        if (found.error) return found.error
+        store.reveal(found.note.id, data.mode === "preview" ? "preview" : "write")
+        return store.answer({ ok: true, id: found.note.id })
+      })
     }
 
     function open(): string {

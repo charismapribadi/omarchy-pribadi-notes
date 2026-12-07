@@ -1,40 +1,62 @@
-// The command line, run against a stand-in for omarchy-shell that records each
-// request and answers with whatever the test asks for.
+// The command line, run against a stand-in for omarchy-shell that records its
+// arguments and the request file they name, and answers with whatever the test
+// asks for.
 
 import test from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, chmodSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync, readFileSync, existsSync, chmodSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const CLI = fileURLToPath(new URL("../bin/omarchy-pribadi-notes", import.meta.url))
 
-function sandbox(t, answer = { ok: true, id: "abc12345" }) {
+const FAKE_SHELL = `#!/bin/sh
+printf '%s\\0' "$@" > "$FAKE_LOG"
+printf '%s\\n' "$*" >> "$FAKE_LOG.all"
+rm -f "$FAKE_LOG.request" "$FAKE_LOG.mode"
+if [ -n "$3" ]; then
+  file="$XDG_RUNTIME_DIR/omarchy-pribadi-notes/$3"
+  cat -- "$file" > "$FAKE_LOG.request"
+  stat -c %a -- "$file" "$XDG_RUNTIME_DIR/omarchy-pribadi-notes" > "$FAKE_LOG.mode"
+fi
+printf '%s\\n' "$FAKE_ANSWER"
+exit "\${FAKE_STATUS:-0}"
+`
+
+function sandbox(t, answer = { ok: true, id: "abc12345" }, extra = {}) {
   const dir = mkdtempSync(join(tmpdir(), "pribadi-notes-cli-"))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const shell = join(dir, "shell")
-  writeFileSync(shell, '#!/bin/sh\nprintf \'%s\\0\' "$@" > "$FAKE_LOG"\nprintf \'%s\\n\' "$FAKE_ANSWER"\n')
+  writeFileSync(shell, FAKE_SHELL)
   chmodSync(shell, 0o755)
   const log = join(dir, "log")
+  const runtime = join(dir, "run")
+  mkdirSync(runtime)
   const env = {
     ...process.env,
     HOME: dir,
+    XDG_RUNTIME_DIR: runtime,
     OMARCHY_PRIBADI_NOTES_SHELL: shell,
     OMARCHY_PRIBADI_NOTES_BIN_DIR: join(dir, "bin"),
     FAKE_LOG: log,
-    FAKE_ANSWER: JSON.stringify(answer)
+    FAKE_ANSWER: typeof answer === "string" ? answer : JSON.stringify(answer),
+    ...extra
   }
   return {
     dir,
+    requests: join(runtime, "omarchy-pribadi-notes"),
+    arguments: () => readFileSync(log + ".all", "utf8"),
+    modes: () => readFileSync(log + ".mode", "utf8").trim().split("\n"),
     run(args, input = "") {
       return spawnSync(CLI, args, { env, input, encoding: "utf8" })
     },
     request() {
       if (!existsSync(log)) return null
-      const [target, method, payload] = readFileSync(log, "utf8").split("\0")
-      return { target, method, payload: payload ? JSON.parse(payload) : null }
+      const [target, method] = readFileSync(log, "utf8").split("\0")
+      const file = log + ".request"
+      return { target, method, payload: existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null }
     }
   }
 }
@@ -160,4 +182,58 @@ test("the commands that name a note send its id", (t) => {
 test("list keeps a backslash as it is", (t) => {
   const box = sandbox(t, { ok: true, notes: [{ id: "abc12345", pinned: false, color: "gray", excerpt: "C:\\temp" }] })
   assert.match(box.run(["list"]).stdout, /C:\\temp$/m)
+})
+
+test("the text of a note is never an argument of the shell client", (t) => {
+  const box = sandbox(t, { ok: true, id: "abc12345", note: { id: "abc12345", body: "old", updated: 42 } })
+  assert.equal(box.run(["add", "-"], "secret from a pipe").status, 0)
+  assert.equal(box.run(["append", "abc", "-"], "secret appended").status, 0)
+  assert.equal(box.run(["set", "abc", "-"], "secret replaced").status, 0)
+  const editor = join(box.dir, "editor")
+  writeFileSync(editor, '#!/bin/sh\necho "secret from the editor" > "$1"\n')
+  chmodSync(editor, 0o755)
+  const edited = spawnSync(CLI, ["edit", "abc"], {
+    env: { ...process.env, XDG_RUNTIME_DIR: join(box.dir, "run"), OMARCHY_PRIBADI_NOTES_SHELL: join(box.dir, "shell"),
+      FAKE_LOG: join(box.dir, "log"), VISUAL: editor,
+      FAKE_ANSWER: JSON.stringify({ ok: true, note: { id: "abc12345", body: "old", updated: 42 } }) },
+    encoding: "utf8"
+  })
+  assert.equal(edited.status, 0, edited.stderr)
+  assert.equal(box.request().payload.body, "secret from the editor")
+  const sent = box.arguments()
+  assert.doesNotMatch(sent, /secret/)
+  for (const line of sent.trim().split("\n")) assert.match(line, / request-[A-Za-z0-9]{10}$/)
+})
+
+test("a request file is private, and gone when the command ends", (t) => {
+  for (const [answer, extra] of [
+    [{ ok: true, id: "abc12345" }, {}],
+    [{ ok: false, error: "not-found", message: "no such note" }, {}],
+    ["not JSON", {}],
+    [{ ok: true }, { FAKE_STATUS: "1" }]
+  ]) {
+    const box = sandbox(t, answer, extra)
+    box.run(["append", "abc", "text"])
+    assert.deepEqual(box.modes(), ["600", "700"])
+    assert.deepEqual(readdirSync(box.requests), [])
+  }
+})
+
+test("an unexpected answer is not repeated to the user", (t) => {
+  const box = sandbox(t, "garbled, with the secret of a note")
+  const result = box.run(["list"])
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /unexpected answer/)
+  assert.doesNotMatch(result.stderr, /secret/)
+})
+
+test("a request folder that is a link is refused", (t) => {
+  const box = sandbox(t)
+  const elsewhere = join(box.dir, "elsewhere")
+  mkdirSync(elsewhere)
+  symlinkSync(elsewhere, box.requests)
+  const result = box.run(["add", "x"])
+  assert.equal(result.status, 1)
+  assert.equal(box.request(), null)
+  assert.deepEqual(readdirSync(elsewhere), [])
 })

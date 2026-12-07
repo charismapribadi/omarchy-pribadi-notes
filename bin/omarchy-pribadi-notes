@@ -9,8 +9,12 @@ set -euo pipefail
 readonly PLUGIN_ID="io.github.charismapribadi.pribadi-notes"
 readonly NAME="omarchy-pribadi-notes"
 readonly COLORS="yellow pink blue green orange purple gray charcoal"
-# Linux refuses a single argument of 128 KiB, and a request is one argument.
+# The shell reads a request whole, so it is bounded.
 readonly MAX_REQUEST_BYTES=130000
+# Where a request waits for the shell: a folder of the session, for its user only.
+readonly REQUEST_DIR=${XDG_RUNTIME_DIR:-/run/user/$UID}/$NAME
+# The file of the request under way.
+REQUEST=""
 
 export OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy}
 # omarchy-shell gives up after 2s. A busy shell still carries the request out,
@@ -70,19 +74,37 @@ need() {
   command -v "$1" >/dev/null 2>&1 || die "'$1' is not installed"
 }
 
+# The arguments of a process can be read by others, and a request may hold the
+# text of a note. It goes into a file only its owner can read, and the shell is
+# told no more than that file's name. Sets REQUEST.
+write_request() {
+  (umask 077 && mkdir -p -- "$REQUEST_DIR") 2>/dev/null || die "cannot create $REQUEST_DIR"
+  [[ -d $REQUEST_DIR && ! -L $REQUEST_DIR && -O $REQUEST_DIR ]] || die "$REQUEST_DIR is not a folder of yours"
+  chmod 700 -- "$REQUEST_DIR" || die "$REQUEST_DIR cannot be made private"
+  # mktemp makes the file readable by its owner only.
+  REQUEST=$(mktemp "$REQUEST_DIR/request-XXXXXXXXXX") || die "cannot create a request file"
+  # Gone however the command ends.
+  trap 'rm -f -- "$REQUEST"' EXIT
+  printf '%s' "$1" >"$REQUEST"
+}
+
 # call <method> [payload]: prints the plugin's answer, or dies with its reason.
 call() {
-  local method=$1 answer
+  local method=$1 answer sent=()
   shift
   need jq
   need "$SHELL_COMMAND"
   if (($#)); then
     local LC_ALL=C
     ((${#1} <= MAX_REQUEST_BYTES)) || die "the text is too long to send"
+    write_request "$1"
+    sent=("${REQUEST##*/}")
   fi
-  answer=$("$SHELL_COMMAND" "$PLUGIN_ID" "$method" "$@") ||
+  answer=$("$SHELL_COMMAND" "$PLUGIN_ID" "$method" "${sent[@]}") ||
     die "no answer. Is the shell running and the plugin enabled? (omarchy plugin enable $PLUGIN_ID)"
-  jq -e 'type == "object"' >/dev/null 2>&1 <<<"$answer" || die "unexpected answer: ${answer:0:200}"
+  [[ -z $REQUEST ]] || rm -f -- "$REQUEST"
+  # Not repeated back: an answer can carry the text of a note.
+  jq -e 'type == "object"' >/dev/null 2>&1 <<<"$answer" || die "the shell gave an unexpected answer"
   if [[ $(jq -r '.ok' <<<"$answer") != true ]]; then
     die "$(jq -r '.message // .error // "the request was refused"' <<<"$answer")"
   fi
