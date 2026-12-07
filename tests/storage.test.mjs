@@ -5,9 +5,11 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { parseFile } from "../lib/Notes.mjs"
+import { ID_PATTERN, MAX_TEXT_LENGTH, parseFile } from "../lib/Notes.mjs"
+import { SLOTS } from "../lib/Palette.mjs"
 
 const SCRIPT = fileURLToPath(new URL("../scripts/prepare-storage.sh", import.meta.url))
+const WELCOME = readFileSync(new URL("../welcome.json", import.meta.url), "utf8")
 
 // A throwaway place for a notes folder, removed after the test.
 function place(t) {
@@ -27,7 +29,30 @@ test("a new folder and notes file are private and readable as notes", (t) => {
   assert.equal(run.status, 0)
   assert.equal(mode(folder), 0o700)
   assert.equal(mode(notes), 0o600)
-  assert.deepEqual(parseFile(readFileSync(notes, "utf8"), { colors: ["yellow"], defaultColor: "yellow" }), { ok: true, notes: [] })
+  assert.equal(readFileSync(notes, "utf8"), WELCOME)
+})
+
+test("the welcome notes are read as they are written", () => {
+  const written = JSON.parse(WELCOME).notes
+  const read = parseFile(WELCOME, { colors: SLOTS, defaultColor: SLOTS[0] })
+  assert.equal(read.ok, true)
+  assert.equal(read.notes.length, 3)
+  assert.equal(new Set(written.map((note) => note.id)).size, written.length)
+  written.forEach((note, i) => {
+    // An id or color the plugin would have to replace is a mistake in the file.
+    assert.match(note.id, ID_PATTERN)
+    assert.ok(SLOTS.includes(note.color))
+    assert.ok(note.body.length <= MAX_TEXT_LENGTH)
+    assert.deepEqual([read.notes[i].id, read.notes[i].color, read.notes[i].body], [note.id, note.color, note.body])
+  })
+})
+
+test("a board the user emptied is left empty", (t) => {
+  const { folder, notes } = place(t)
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(notes, '{"version":1,"notes":[]}')
+  assert.equal(prepare(folder).stdout, "ready\n")
+  assert.equal(readFileSync(notes, "utf8"), '{"version":1,"notes":[]}')
 })
 
 test("loose permissions are tightened and the notes left as they were", (t) => {

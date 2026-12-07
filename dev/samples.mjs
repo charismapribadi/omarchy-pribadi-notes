@@ -3,7 +3,8 @@
 
 // The notes a scene starts with, as the store's addNote takes them.
 function notesFor(scene) {
-  if (scene === "empty") return []
+  // "welcome" adds none: its notes are the ones of a new installation.
+  if (scene === "empty" || scene === "welcome") return []
   // The longest note there can be, in one unbroken word: the slowest to lay out.
   // The longest a note can be, as one word and as thousands of list items.
   if (scene === "huge") return [{ body: "a".repeat(20000), color: "yellow" }, { body: "- [ ] a\n".repeat(2500), color: "blue" }]

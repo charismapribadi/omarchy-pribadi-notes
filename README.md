@@ -65,6 +65,8 @@ omarchy bar put io.github.charismapribadi.pribadi-notes --section right
 
 The widget works with a horizontal or a vertical bar.
 
+On a new installation the board starts with three short notes: a welcome, how to set up the extras, and the main key bindings. Delete them when you have read them; they do not come back, and an update never adds them to a board you already have.
+
 ## Set up
 
 Three optional extras connect the board to your agent, terminal and keyboard. Nothing is installed until you ask: open the board, press the settings button and, under **Integrations**, press **Set up all** or **Install** on the ones you want.
@@ -324,9 +326,10 @@ omarchy plugin validate .
 dev/preview.sh board             # render the board to an image, off screen
 dev/preview.sh edit              # check that editing a note keeps its text
 dev/preview.sh keys              # check the key bindings and the sliders
+dev/preview.sh welcome           # the notes a new installation starts with
 ```
 
-`dev/preview.sh --help` lists every scene. Pure logic lives in `lib/`, shared QML in `components/` and the agent skill in `skills/`. `scripts/integrations.sh` installs and removes the optional extras. `scripts/prepare-storage.sh` makes the notes folder private before first use, and `Store.qml` is the only thing that saves notes. The notes in `preview.webp` are the `showcase` scene of `dev/samples.mjs`.
+`dev/preview.sh --help` lists every scene. Pure logic lives in `lib/`, shared QML in `components/` and the agent skill in `skills/`. `scripts/integrations.sh` installs and removes the optional extras. `scripts/prepare-storage.sh` makes the notes folder private before first use, and `Store.qml` is the only thing that saves notes. The notes of a new installation are `welcome.json`. The notes in `preview.webp` are the `showcase` scene of `dev/samples.mjs`.
 
 ## License
 

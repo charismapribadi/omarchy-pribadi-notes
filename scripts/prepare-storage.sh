@@ -11,6 +11,7 @@
 umask 077
 folder=${1:-}
 notes=$folder/notes.json
+welcome=$(dirname -- "${BASH_SOURCE[0]}")/../welcome.json
 
 stop() {
   printf '%s\n' "$1"
@@ -30,9 +31,10 @@ if [[ -e $notes ]]; then
   [[ -O $notes ]] || stop "notes.json belongs to another account"
   chmod 600 -- "$notes" || stop "notes.json could not be made private"
 else
-  # Started here, private from the first byte: a save that replaces a file
-  # keeps the mode the file had.
-  printf '{"version":1,"notes":[]}\n' > "$notes" || stop "notes.json could not be created"
+  # A new installation starts with the notes of welcome.json. Written here,
+  # private from the first byte: a save that replaces a file keeps the mode the
+  # file had.
+  cat -- "$welcome" > "$notes" || stop "notes.json could not be created"
 fi
 
 printf 'ready\n'

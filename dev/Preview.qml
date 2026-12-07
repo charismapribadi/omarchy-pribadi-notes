@@ -156,9 +156,9 @@ ShellRoot {
     settings: preview.cfg
   }
 
-  readonly property int screenWidth: scene === "narrow" ? 720 : scene === "showcase" ? 1200 : 1280
+  readonly property int screenWidth: scene === "narrow" ? 720 : scene === "showcase" || scene === "welcome" ? 1200 : 1280
   // The keys scene is short, for the settings to have something to scroll.
-  readonly property int screenHeight: scene === "style" ? 1100 : scene === "showcase" ? 675 : scene === "keys" ? 640 : 800
+  readonly property int screenHeight: scene === "style" ? 1100 : scene === "showcase" || scene === "welcome" ? 675 : scene === "keys" ? 640 : 800
 
   FloatingWindow {
     id: win

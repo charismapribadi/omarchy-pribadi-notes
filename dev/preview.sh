@@ -24,6 +24,7 @@
 #   prefix  the hint shown after the prefix key
 #   keys    presses the key bindings and turns the wheel on a slider, and checks
 #   showcase  the notes of the screenshots in the README
+#   welcome  the notes a new installation starts with
 #
 # A panel is a layer-shell surface, which only the compositor can show, so
 # this draws the Board the panel is built around, not the panel. The bar
@@ -50,7 +51,7 @@ while (( $# )); do
   esac
 done
 case $scene in
-  board|narrow|search|write|style|plain|empty|error|dusk|huge|edit|help|prefix|keys|showcase) ;;
+  board|narrow|search|write|style|plain|empty|error|dusk|huge|edit|help|prefix|keys|showcase|welcome) ;;
   *) echo "dev/preview.sh: no scene '$scene'" >&2; exit 2 ;;
 esac
 [[ -n $out ]] || out="${TMPDIR:-/tmp}/pribadi-notes-$scene.png"
@@ -69,6 +70,12 @@ else
   trap 'rm -rf "$work"' EXIT
 fi
 mkdir -p "$work/config" "$work/data"
+# The scenes bring their own notes. Only "welcome" starts as a new
+# installation does, with no notes file.
+if [[ $scene != welcome ]]; then
+  mkdir -p "$work/data/omarchy-pribadi-notes"
+  echo '{"notes":[]}' > "$work/data/omarchy-pribadi-notes/notes.json"
+fi
 # The shell's modules, under the names the plugin imports them by.
 for item in "$shell"/*; do
   [[ $(basename "$item") == shell.qml ]] || ln -s -- "$item" "$work/config/$(basename "$item")"
