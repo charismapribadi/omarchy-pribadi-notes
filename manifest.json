@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "author": "Charisma Pribadi",
   "license": "MIT",
-  "description": "Markdown sticky notes on a see-through board: checklists you can tick, your own colors and font, search, and a command line. Notes are saved to ~/.local/share/omarchy-pribadi-notes/notes.json.",
+  "description": "AI-friendly Markdown sticky notes: a command line and an agent skill let your coding agent add, search and update them. Checklists, key bindings and your own colors. Notes are saved to ~/.local/share/omarchy-pribadi-notes/notes.json.",
   "kinds": [
     "bar-widget",
     "service"
@@ -16,7 +16,7 @@
   },
   "barWidget": {
     "displayName": "Pribadi Notes",
-    "description": "Markdown sticky notes on a see-through board.",
+    "description": "AI-friendly Markdown sticky notes, with a command line and an agent skill.",
     "category": "Productivity",
     "allowMultiple": false,
     "defaultSection": "left",

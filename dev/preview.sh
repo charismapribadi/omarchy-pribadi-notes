@@ -23,7 +23,7 @@
 #   help    the cheatsheet
 #   prefix  the hint shown after the prefix key
 #   keys    presses the key bindings and turns the wheel on a slider, and checks
-#   showcase  the picture in preview.png: dev/preview.sh showcase --out preview.png
+#   showcase  the notes of the screenshots in the README
 #
 # A panel is a layer-shell surface, which only the compositor can show, so
 # this draws the Board the panel is built around, not the panel. The bar

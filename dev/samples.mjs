@@ -7,17 +7,18 @@ function notesFor(scene) {
   // The longest note there can be, in one unbroken word: the slowest to lay out.
   // The longest a note can be, as one word and as thousands of list items.
   if (scene === "huge") return [{ body: "a".repeat(20000), color: "yellow" }, { body: "- [ ] a\n".repeat(2500), color: "blue" }]
-  // The picture of the plugin in its README and listing (preview.png).
+  // The notes of the pictures in the README and the listing: each shows off a
+  // part of the plugin, in the Markdown it is about.
   if (scene === "showcase") {
     return [
-      { body: "# Today\n\n- [x] Review the **release notes**\n- [ ] Reply to *Sam*\n- [ ] Book the train\n\nDocs are at [omarchy.org](https://omarchy.org).", color: "yellow", pinned: true },
-      { body: "## Deploy\n\n```bash\ngit pull --rebase\nmake test\nmake release\n```\n\nRoll back with `make undo`.", color: "charcoal", pinned: true },
-      { body: "## From a terminal\n\n`omarchy-pribadi-notes list`", color: "pink" },
-      { body: "## Ports\n\n| Service | Port |\n| --- | --- |\n| web | 3000 |\n| api | 8080 |", color: "blue" },
-      { body: "Ideas\n\n1. Plant herbs on the balcony\n2. Learn to make ramen\n3. Call the *old* team\n\n> Done is better than perfect.", color: "green" },
-      { body: "## Groceries\n\n- [x] Coffee\n- [x] Rice\n- [ ] Limes\n- [ ] Eggs\n- [ ] Olive oil", color: "orange" },
-      { body: "**Wi-Fi for guests** is on the card by the door.\n\nWater the plants on *Friday*.", color: "purple" },
-      { body: "## Reading list\n\n- The Pragmatic Programmer\n- A Philosophy of Software Design\n- Dune, again", color: "gray" }
+      { body: "# Pribadi Notes\n*Pribadi* is Indonesian for **personal**.\n\n- [x] Markdown, rendered\n- [x] Keyboard first\n- [x] Terminal and agents\n- [ ] Your next idea", color: "yellow", pinned: true },
+      { body: "## From any terminal\n```bash\nomarchy-pribadi-notes add \"Buy milk\"\nomarchy-pribadi-notes search release\nomarchy-pribadi-notes append <id> \"- [ ] Tag\"\ngit log --oneline -5 | omarchy-pribadi-notes add\n```\nScript it, pipe into it, or hand it to an agent.", color: "charcoal", pinned: true, size: "wide" },
+      { body: "## Keys like tmux\n`CTRL` + `SPACE`, then\n\n| Key | Does |\n| --- | --- |\n| `c` | New note |\n| `/` | Search |\n| `p` | Pin |\n| `?` | All keys |", color: "blue" },
+      { body: "## Ask your agent\n> Put the decisions from this call in Pribadi Notes.\n\nIt keeps notes **short** and asks before deleting.", color: "purple" },
+      { body: "## Release sync · 12 Dec\n**Decided:** ship on *Friday*.\n\n- [x] Freeze features\n- [ ] Write the changelog\n- [ ] ~~Wait for next week~~", color: "green" },
+      { body: "## Real Markdown\n**Bold**, *italic*, ~~gone~~, `code` and [links](https://omarchy.org).\n\n1. Click a box to tick it\n2. Click a note to edit it", color: "pink" },
+      { body: "## Weekend\n- [x] Coffee beans\n- [ ] Limes and basil\n- [ ] Call mum\n\n---\n*Dinner: homemade ramen*", color: "orange" },
+      { body: "## Yours alone\nA file on your machine.\n\n- No account, no cloud\n- No telemetry", color: "gray" }
     ]
   }
   if (scene === "write") {
