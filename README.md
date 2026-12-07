@@ -58,7 +58,7 @@ Also: search as you type, pin notes to the top, make a note span two columns, no
 omarchy plugin add https://github.com/charismapribadi/omarchy-pribadi-notes --enable
 ```
 
-A note icon appears on the left side of the bar. To put it elsewhere, for example on the right:
+The installer asks where on the bar the note icon should go; the left side is preselected. To move it later, for example to the right:
 
 ```bash
 omarchy bar put io.github.charismapribadi.pribadi-notes --section right
