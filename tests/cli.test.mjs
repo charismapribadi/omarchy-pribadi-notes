@@ -4,7 +4,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, lstatSync, readlinkSync, chmodSync, symlinkSync, mkdirSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, chmodSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -28,7 +28,6 @@ function sandbox(t, answer = { ok: true, id: "abc12345" }) {
   }
   return {
     dir,
-    link: join(dir, "bin", "omarchy-pribadi-notes"),
     run(args, input = "") {
       return spawnSync(CLI, args, { env, input, encoding: "utf8" })
     },
@@ -123,38 +122,23 @@ test("edit saves what the editor left, guarded by the edit time", (t) => {
   assert.deepEqual(box.request().payload, { id: "abc12345", body: "new text", ifUpdated: 42 })
 })
 
-test("link and unlink add and remove only the plugin's own link", (t) => {
-  const box = sandbox(t)
-  const state = () => JSON.parse(box.run(["link-status", "--json"]).stdout).state
-  assert.equal(state(), "unlinked")
-  assert.equal(box.run(["link"]).status, 0)
-  assert.ok(lstatSync(box.link).isSymbolicLink())
-  assert.equal(readlinkSync(box.link), CLI)
-  assert.equal(state(), "linked")
-  assert.equal(box.run(["unlink"]).status, 0)
-  assert.equal(state(), "unlinked")
+test("search sends the words as one query and prints what matches", (t) => {
+  const box = sandbox(t, { ok: true, notes: [{ id: "abc12345", pinned: true, color: "blue", excerpt: "Release sync" }] })
+  const result = box.run(["search", "release", "friday"])
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /^abc12345 +\* blue +Release sync$/m)
+  assert.deepEqual([box.request().method, box.request().payload], ["search", { query: "release friday" }])
+  assert.deepEqual(JSON.parse(box.run(["search", "release", "--json"]).stdout)[0].id, "abc12345")
+  box.run(["search", "--", "--json"])
+  assert.deepEqual(box.request().payload, { query: "--json" })
 })
 
-test("a file or link that is not the plugin's is left alone", (t) => {
-  const box = sandbox(t)
-  mkdirSync(join(box.dir, "bin"))
-  writeFileSync(box.link, "mine")
-  assert.equal(box.run(["link"]).status, 1)
-  assert.equal(box.run(["unlink"]).status, 1)
-  assert.equal(readFileSync(box.link, "utf8"), "mine")
-  rmSync(box.link)
-  symlinkSync("/usr/bin/true", box.link)
-  assert.equal(box.run(["link"]).status, 1)
-  assert.equal(readlinkSync(box.link), "/usr/bin/true")
-})
-
-test("a link left by a removed copy of the plugin is replaced", (t) => {
-  const box = sandbox(t)
-  mkdirSync(join(box.dir, "bin"))
-  symlinkSync(join(box.dir, "gone", "io.github.charismapribadi.pribadi-notes", "bin", "omarchy-pribadi-notes"), box.link)
-  assert.equal(JSON.parse(box.run(["link-status", "--json"]).stdout).state, "stale")
-  assert.equal(box.run(["link"]).status, 0)
-  assert.equal(readlinkSync(box.link), CLI)
+test("search says when nothing matches, and needs words", (t) => {
+  const box = sandbox(t, { ok: true, notes: [] })
+  const result = box.run(["search", "nothing"])
+  assert.deepEqual([result.status, result.stdout, result.stderr], [0, "", "No note matches.\n"])
+  assert.equal(box.run(["search"]).status, 2)
+  assert.equal(box.run(["search", "  "]).status, 2)
 })
 
 test("the commands that name a note send its id", (t) => {

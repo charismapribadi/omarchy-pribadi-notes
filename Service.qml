@@ -69,6 +69,17 @@ Store {
     return { note: notes[at] }
   }
 
+  // What a list of notes says about each: all but the text itself.
+  function summaries(notes) {
+    return notes.map(function(note) {
+      return {
+        id: note.id, color: note.color, pinned: note.pinned, size: note.size,
+        updated: note.updated, created: note.created,
+        excerpt: Markdown.excerpt(note.body, 100)
+      }
+    })
+  }
+
   // ShellIpc, so omarchy-shell reaches this over the shell's own socket.
   property ShellIpc ipc: ShellIpc {
     // The target is the plugin's id: namespaced like the plugin, so it cannot
@@ -83,16 +94,17 @@ Store {
     // The notes as the shell holds them right now, each with a one-line
     // excerpt of its text in place of the text.
     function list(): string {
-      var out = []
-      var notes = store.list()
-      for (var i = 0; i < notes.length; i++) {
-        out.push({
-          id: notes[i].id, color: notes[i].color, pinned: notes[i].pinned, size: notes[i].size,
-          updated: notes[i].updated, created: notes[i].created,
-          excerpt: Markdown.excerpt(notes[i].body, 100)
-        })
-      }
-      return store.answer({ ok: true, notes: out })
+      return store.answer({ ok: true, notes: store.summaries(store.list()) })
+    }
+
+    // The same for the notes that hold every word asked for, as the board's
+    // search finds them. payload: { query }.
+    function search(payload: string): string {
+      var query = String(store.payloadOf(payload).query || "").trim()
+      if (query === "") return store.refuse("no-query", "give words to search for")
+      if (store.storageError !== "") return store.refuse("storage", store.storageError)
+      var found = store.list().filter(function(note) { return Notes.matches(note.body, query) })
+      return store.answer({ ok: true, notes: store.summaries(found) })
     }
 
     // One note with its whole text. payload: { id }.

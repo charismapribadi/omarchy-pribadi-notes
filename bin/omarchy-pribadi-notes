@@ -18,8 +18,6 @@ export OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy}
 # a second note.
 export OMARCHY_SHELL_IPC_TIMEOUT=${OMARCHY_SHELL_IPC_TIMEOUT:-10s}
 readonly SHELL_COMMAND=${OMARCHY_PRIBADI_NOTES_SHELL:-omarchy-shell}
-readonly BIN_DIR=${OMARCHY_PRIBADI_NOTES_BIN_DIR:-$HOME/.local/bin}
-readonly LINK="$BIN_DIR/$NAME"
 
 usage() {
   cat <<USAGE
@@ -27,6 +25,7 @@ Usage: $NAME <command> [arguments]
 
 Notes
   list [--json]               Every note: id, color and first line
+  search <words> [--json]     The notes that hold every one of the words
   show <id> [--json]          One note's Markdown
   add [text] [options]        A new note; text may come from a pipe
   set <id> [text] [options]   Change a note
@@ -47,9 +46,10 @@ Panel
   close | toggle
   status                      Whether the plugin is running
 
-Setup
-  link | unlink               Add this command to $BIN_DIR, or remove it
-  link-status [--json]
+Setup (cli, skill, keybinding; all three when none is named)
+  setup [name]...             Command on your PATH, agent skill, shortcut
+  unsetup [name]...           Take them out again
+  setup-status [--json]
 
 An <id> may be shortened to any start of it that only one note has.
 USAGE
@@ -158,6 +158,14 @@ payload() {
     --rawfile body <(printf '%s' "$TEXT") "$filter"
 }
 
+# One line for each note of an answer that carries a list of them.
+print_notes() {
+  jq -r '.notes[] | [.id, (if .pinned then "*" else " " end), .color, (if .excerpt == "" then "(empty)" else .excerpt end)] | join("\u001f")' <<<"$1" |
+    while IFS=$'\x1f' read -r id pin color excerpt; do
+      printf '%-12s %s %-9s %s\n' "$id" "${pin:- }" "$color" "$excerpt"
+    done
+}
+
 cmd_list() {
   local json=false
   if [[ ${1:-} == --json ]]; then
@@ -167,13 +175,27 @@ cmd_list() {
   (($# == 0)) || bad_usage "list takes only --json"
   local answer
   answer=$(call list)
+  if $json; then jq '.notes' <<<"$answer"; else print_notes "$answer"; fi
+}
+
+cmd_search() {
+  local json=false words=() literal=false
+  while (($#)); do
+    case "$literal $1" in
+      "false --json") json=true ;;
+      "false --") literal=true ;;
+      *) words+=("$1") ;;
+    esac
+    shift
+  done
+  [[ -n ${words[*]//[[:space:]]/} ]] || bad_usage "search needs words to look for"
+  local answer
+  answer=$(call search "$(jq -cn --arg query "${words[*]}" '{query: $query}')")
   if $json; then
     jq '.notes' <<<"$answer"
   else
-    jq -r '.notes[] | [.id, (if .pinned then "*" else " " end), .color, (if .excerpt == "" then "(empty)" else .excerpt end)] | join("\u001f")' <<<"$answer" |
-      while IFS=$'\x1f' read -r id pin color excerpt; do
-        printf '%-12s %s %-9s %s\n' "$id" "${pin:- }" "$color" "$excerpt"
-      done
+    print_notes "$answer"
+    [[ $(jq '.notes | length' <<<"$answer") != 0 ]] || echo "No note matches." >&2
   fi
 }
 
@@ -284,78 +306,24 @@ cmd_status() {
 
 # ------------------------------------------------------------------ setup
 
-# This file, with any link that led here followed.
-self() {
-  readlink -f -- "${BASH_SOURCE[0]}"
-}
-
-# Whether what is at $LINK was put there by this command: a link to this file,
-# or to the copy of it in a plugin folder of this id, even one since removed.
-ours() {
-  [[ -L $LINK ]] || return 1
-  [[ $LINK -ef $(self) ]] && return 0
-  [[ $(readlink -- "$LINK") == */"$PLUGIN_ID"/bin/"$NAME" ]]
-}
-
-link_state() {
-  if [[ -L $LINK && $LINK -ef $(self) ]]; then
-    echo linked
-  elif ours; then
-    echo stale
-  elif [[ -e $LINK || -L $LINK ]]; then
-    echo conflict
-  else
-    echo unlinked
+# The plugin folder this command belongs to. The link on the PATH holds the
+# folder as it was named, so one step of it is followed and no more.
+plugin_root() {
+  local entry=${BASH_SOURCE[0]} target root
+  if [[ -L $entry ]]; then
+    target=$(readlink -- "$entry")
+    if [[ $target == /* ]]; then entry=$target; else entry=$(dirname -- "$entry")/$target; fi
   fi
-}
-
-on_path() {
-  [[ :$PATH: == *:"$BIN_DIR":* ]]
-}
-
-cmd_link() {
-  (($# == 0)) || bad_usage "link takes no arguments"
-  case $(link_state) in
-    conflict) die "$LINK exists and was not made by this plugin; it is left as it is" ;;
-    linked) ;;
-    *)
-      # Where this was run from, not what it resolves to: a plugin folder that
-      # is itself a link stays followed to wherever it later points.
-      local source
-      source=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/$NAME
-      [[ $source -ef $(self) ]] || source=$(self)
-      mkdir -p -- "$BIN_DIR"
-      ln -sfn -- "$source" "$LINK"
-      ;;
-  esac
-  echo "Linked $LINK"
-  on_path || echo "Note: $BIN_DIR is not on your PATH." >&2
-}
-
-cmd_unlink() {
-  (($# == 0)) || bad_usage "unlink takes no arguments"
-  case $(link_state) in
-    unlinked) echo "Nothing to remove." ;;
-    conflict) die "$LINK was not made by this plugin; it is left as it is" ;;
-    *)
-      rm -f -- "$LINK"
-      echo "Removed $LINK"
-      ;;
-  esac
-}
-
-cmd_link_status() {
-  local state path=false
-  state=$(link_state)
-  on_path && path=true
-  if [[ ${1:-} == --json ]]; then
-    need jq
-    jq -cn --arg state "$state" --arg link "$LINK" --argjson onPath "$path" \
-      '{state: $state, link: $link, onPath: $onPath}'
-  else
-    echo "$state: $LINK"
-    $path || echo "$BIN_DIR is not on your PATH"
+  root=$(cd -- "$(dirname -- "$entry")/.." 2>/dev/null && pwd) || root=""
+  if [[ ! -f $root/scripts/integrations.sh ]]; then
+    root=$(dirname -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")")
   fi
+  printf '%s\n' "$root"
+}
+
+# The same script the board's buttons run, so they cannot disagree.
+integrations() {
+  exec bash "$(plugin_root)/scripts/integrations.sh" "$@"
 }
 
 main() {
@@ -363,6 +331,7 @@ main() {
   (($#)) && shift
   case $command in
     list | ls) cmd_list "$@" ;;
+    search | find) cmd_search "$@" ;;
     show | cat) cmd_show "$@" ;;
     add | new) cmd_add "$@" ;;
     set) cmd_set "$@" ;;
@@ -375,9 +344,9 @@ main() {
     close) call close >/dev/null ;;
     toggle) call toggle >/dev/null ;;
     status) cmd_status ;;
-    link) cmd_link "$@" ;;
-    unlink) cmd_unlink "$@" ;;
-    link-status) cmd_link_status "$@" ;;
+    setup) integrations install "$@" ;;
+    unsetup) integrations remove "$@" ;;
+    setup-status) integrations status "$@" ;;
     help | -h | --help) usage ;;
     *) bad_usage "unknown command '$command'" ;;
   esac

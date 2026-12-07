@@ -13,7 +13,9 @@ Markdown sticky notes for the [Omarchy](https://omarchy.org) bar: a board of not
 - **Checkboxes you can click**: tick a task without opening the note.
 - **Search**: type to narrow the board to the notes that have every word.
 - **Your style**: four color presets, a color of your own for any of the eight note colors, text color, font, text size, rounding, shadow and how see-through the board is.
-- **Command line**: add, read, edit, append to and delete notes from a terminal or a script.
+- **Command line**: add, read, search, edit, append to and delete notes from a terminal or a script.
+- **Agent skill**: ask a coding agent to put something in your notes, and it knows how.
+- **Keyboard shortcut**: open and close the board with `SUPER + ALT + N`, listed with your other bindings under `SUPER + K`.
 - Pin notes to the top, or make one span two columns.
 - Notes are saved as you type. They are stored on your machine and nowhere else.
 - Follows the Omarchy theme and language (English and Indonesian included).
@@ -66,28 +68,54 @@ Raw HTML and images in a note are not rendered: they stay as the text you typed.
 
 A note holds up to 20,000 characters, and the board up to 500 notes.
 
-### Opening it with a key binding
+## Integrations
 
-Add a binding to `~/.config/hypr/bindings.lua`, using a shortcut that is free on your system:
+Three optional extras. Nothing is installed until you ask: open the board, press the style button and, under **Integrations**, press **Set up all** or **Install** on the ones you want.
+
+| Extra | What it changes |
+| --- | --- |
+| Command line | Creates one link, `~/.local/bin/omarchy-pribadi-notes` |
+| Agent skill | Creates a link named `pribadi-notes` in `~/.agents/skills`, and in the `skills` folder of Claude Code, Codex and Pi if you have them |
+| Keyboard shortcut | Adds three marked lines to `~/.config/hypr/bindings.lua`, after copying it to `bindings.lua.pribadi-notes.bak` |
+
+The same from a terminal, for all three or only those you name (`cli`, `skill`, `keybinding`):
+
+```bash
+notes=~/.config/omarchy/plugins/io.github.charismapribadi.pribadi-notes/bin/omarchy-pribadi-notes
+$notes setup
+$notes setup-status
+$notes unsetup keybinding
+```
+
+A file, skill or shortcut that is already there and was not made by this plugin is never replaced. **Remove** and `unsetup` take out only what setup put in.
+
+### Keyboard shortcut
+
+The shortcut is `SUPER + ALT + N`. If something else uses it, nothing is changed; add a binding with a free shortcut to `~/.config/hypr/bindings.lua` yourself:
 
 ```lua
-o.bind("SUPER + ALT + N", "Pribadi Notes", "omarchy-shell shell toggle io.github.charismapribadi.pribadi-notes")
+o.bind("SUPER + SHIFT + M", "Pribadi Notes", "omarchy-shell shell toggle io.github.charismapribadi.pribadi-notes")
 ```
+
+### Agent skill
+
+With the skill installed, ask your agent in your own words:
+
+- "Put the decisions from this transcript in Pribadi Notes."
+- "Make a sticky note with the steps we just agreed on."
+- "What is on my notes board about the release?"
+
+The skill tells the agent to keep notes short, to use the command rather than the notes file, and to ask before deleting. It is a set of instructions, not a restriction: an agent that can run commands as you can read and change every note. If your agent does not see the skill, start a new session.
 
 ## Command line
 
-The command ships inside the plugin. To put it on your `PATH`, open the board, press the style button, and under **Command line** press **Add to PATH**. This creates one link, `~/.local/bin/omarchy-pribadi-notes`, and never replaces a file that is already there.
-
-The same from a terminal:
-
-```bash
-~/.config/omarchy/plugins/io.github.charismapribadi.pribadi-notes/bin/omarchy-pribadi-notes link
-```
+The command ships inside the plugin; [Integrations](#integrations) puts it on your `PATH`.
 
 ### Commands
 
 ```text
 omarchy-pribadi-notes list [--json]               Every note: id, color and first line
+omarchy-pribadi-notes search <words> [--json]     The notes that hold every one of the words
 omarchy-pribadi-notes show <id> [--json]          One note's Markdown
 omarchy-pribadi-notes add [text] [options]        A new note; text may come from a pipe
 omarchy-pribadi-notes set <id> [text] [options]   Change a note
@@ -97,7 +125,8 @@ omarchy-pribadi-notes pin <id> | unpin <id>       Keep a note at the top, or let
 omarchy-pribadi-notes rm <id>...                  Delete notes
 omarchy-pribadi-notes open [id] | close | toggle  Control the board
 omarchy-pribadi-notes status                      Whether the plugin is running
-omarchy-pribadi-notes link | unlink | link-status
+omarchy-pribadi-notes setup | unsetup [name]...   Add or remove the integrations
+omarchy-pribadi-notes setup-status [--json]
 ```
 
 Options of `add` and `set`:
@@ -162,10 +191,10 @@ If the file cannot be read as notes, or is not safely yours, the board says why 
 omarchy plugin update io.github.charismapribadi.pribadi-notes
 ```
 
-Before removing, take the command off your `PATH` if you added it:
+Removing the plugin does not undo the [integrations](#integrations), so take them out first:
 
 ```bash
-omarchy-pribadi-notes unlink
+~/.config/omarchy/plugins/io.github.charismapribadi.pribadi-notes/bin/omarchy-pribadi-notes unsetup
 omarchy plugin remove io.github.charismapribadi.pribadi-notes
 ```
 
@@ -190,7 +219,7 @@ dev/preview.sh board             # render the board to an image, off screen
 dev/preview.sh edit              # check that editing a note keeps its text
 ```
 
-`dev/preview.sh --help` lists every scene. Pure logic lives in `lib/` and shared QML in `components/`. `scripts/prepare-storage.sh` makes the notes folder private before first use, and `Store.qml` is the only thing that saves notes.
+`dev/preview.sh --help` lists every scene. Pure logic lives in `lib/`, shared QML in `components/` and the agent skill in `skills/`. `scripts/integrations.sh` installs and removes the optional extras. `scripts/prepare-storage.sh` makes the notes folder private before first use, and `Store.qml` is the only thing that saves notes.
 
 ## License
 

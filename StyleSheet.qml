@@ -340,9 +340,9 @@ Item {
         onCommitted: function(value) { sheet.settingChanged("backdrop", Math.round(value) / 100) }
       }
 
-      Heading { text: sheet.strings.t("style.commandLine") }
+      Heading { text: sheet.strings.t("style.integrations") }
 
-      CommandLine {
+      Integrations {
         width: parent.width
         strings: sheet.strings
       }
