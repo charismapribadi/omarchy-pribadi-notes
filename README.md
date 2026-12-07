@@ -50,6 +50,7 @@ Also: search as you type, pin notes to the top, make a note span two columns, no
 - [Requirements](#requirements)
 - [Update and remove](#update-and-remove)
 - [Development](#development)
+- [Forks and contributions](#forks-and-contributions)
 
 ## Install
 
@@ -330,6 +331,10 @@ dev/preview.sh welcome           # the notes a new installation starts with
 ```
 
 `dev/preview.sh --help` lists every scene. Pure logic lives in `lib/`, shared QML in `components/` and the agent skill in `skills/`. `scripts/integrations.sh` installs and removes the optional extras. `scripts/prepare-storage.sh` makes the notes folder private before first use, and `Store.qml` is the only thing that saves notes. The notes of a new installation are `welcome.json`. The notes in `preview.webp` are the `showcase` scene of `dev/samples.mjs`.
+
+## Forks and contributions
+
+Fork it, change it, make it yours. Bug reports, ideas and pull requests are welcome. If you build something on top of Pribadi Notes, I would love to hear about it: fork the repository on GitHub, or open an issue with a link.
 
 ## License
 
