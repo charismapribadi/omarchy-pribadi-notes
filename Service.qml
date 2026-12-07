@@ -1,0 +1,179 @@
+import QtQuick
+import qs.Commons
+import "./lib/Notes.mjs" as Notes
+import "./lib/Markdown.mjs" as Markdown
+import "./lib/Palette.mjs" as Palette
+
+// The plugin's service: the one store, and the door the command line comes in
+// by. The shell makes a single copy of this for the session and hands the
+// bars' widgets a facade that reaches it, so every monitor reads and writes
+// the same notes.
+//
+// Every function answers with one line of JSON, { ok: true, ... } or
+// { ok: false, error, message }, so the command line has one thing to parse
+// whichever way the call reached it (the shell's own socket or qs ipc).
+Store {
+  id: store
+
+  // Set by the shell: the plugin's scoped shell facade, which reaches this
+  // plugin's own panel and nothing else.
+  property var shell: null
+
+  readonly property string version: "1.0.0"
+
+  function answer(value) { return JSON.stringify(value) }
+  function refuse(error, message) { return JSON.stringify({ ok: false, error: error, message: message }) }
+
+  // A payload the command line sent. Anything that is not an object is used as
+  // an empty one: a bad payload asks for the defaults rather than failing.
+  function payloadOf(text) {
+    var data
+    try {
+      data = JSON.parse(String(text || "{}"))
+    } catch (error) {
+      data = {}
+    }
+    return data && typeof data === "object" && !Array.isArray(data) ? data : {}
+  }
+
+  // Brings a note up: opens the panel on the monitor that has the focus (the
+  // bar picks that copy of it) and asks for the note in there.
+  function reveal(id, mode) {
+    if (id) requestFocus(id, mode)
+    if (shell) shell.summon(moduleId, "{}")
+  }
+
+  // Why the values in a payload cannot be used, as a refusal, or "". A bad
+  // value is said rather than quietly swapped for a default.
+  function invalid(data) {
+    if (String(data.body === undefined ? "" : data.body).length > Markdown.MAX_TEXT_LENGTH) {
+      return refuse("too-long", "a note holds at most " + Markdown.MAX_TEXT_LENGTH + " characters")
+    }
+    if (data.color !== undefined && Palette.SLOTS.indexOf(data.color) < 0) {
+      return refuse("bad-color", "the colors are " + Palette.SLOTS.join(", "))
+    }
+    if (data.size !== undefined && Notes.SIZES.indexOf(data.size) < 0) {
+      return refuse("bad-size", "the sizes are " + Notes.SIZES.join(", "))
+    }
+    return ""
+  }
+
+  // The note a payload names, by its id or a start of it that only one note
+  // has: { note } or { error } with the refusal to answer with.
+  function named(data) {
+    if (storageError !== "") return { error: refuse("storage", storageError) }
+    var notes = list()
+    var at = Notes.findIndex(notes, data.id)
+    if (at === -2) return { error: refuse("ambiguous", "more than one note starts with " + data.id) }
+    if (at < 0) return { error: refuse("not-found", "no note has the id " + data.id) }
+    return { note: notes[at] }
+  }
+
+  // ShellIpc, so omarchy-shell reaches this over the shell's own socket.
+  property ShellIpc ipc: ShellIpc {
+    // The target is the plugin's id: namespaced like the plugin, so it cannot
+    // meet another plugin's target.
+    target: store.moduleId
+
+    // Whether the plugin is up, and how many notes it holds.
+    function ping(): string {
+      return store.answer({ ok: true, version: store.version, count: store.notes.count })
+    }
+
+    // The notes as the shell holds them right now, each with a one-line
+    // excerpt of its text in place of the text.
+    function list(): string {
+      var out = []
+      var notes = store.list()
+      for (var i = 0; i < notes.length; i++) {
+        out.push({
+          id: notes[i].id, color: notes[i].color, pinned: notes[i].pinned, size: notes[i].size,
+          updated: notes[i].updated, created: notes[i].created,
+          excerpt: Markdown.excerpt(notes[i].body, 100)
+        })
+      }
+      return store.answer({ ok: true, notes: out })
+    }
+
+    // One note with its whole text. payload: { id }.
+    function read(payload: string): string {
+      var found = store.named(store.payloadOf(payload))
+      return found.error || store.answer({ ok: true, note: found.note })
+    }
+
+    // payload: { body, color?, pin?, size?, open? }. open is "write" to bring
+    // the new note up ready to type in, "preview" to bring it up rendered, or
+    // false to leave the panel as it is.
+    function add(payload: string): string {
+      var data = store.payloadOf(payload)
+      if (store.storageError !== "") return store.refuse("storage", store.storageError)
+      if (store.notes.count >= Notes.MAX_NOTES) {
+        return store.refuse("too-many", "the board holds at most " + Notes.MAX_NOTES + " notes")
+      }
+      var bad = store.invalid(data)
+      if (bad) return bad
+      var note = store.addNote({ body: data.body, color: data.color, pin: data.pin === true, size: data.size, focus: false })
+      if (!note) return store.refuse("storage", store.storageError)
+      if (data.open === "write" || data.open === "preview") store.reveal(note.id, data.open)
+      return store.answer({ ok: true, id: note.id, note: note })
+    }
+
+    // payload: { id, body?, append?, color?, pin?, size?, ifUpdated?, open? }.
+    // A field left out is left as it is. append adds lines to the end of the
+    // text. ifUpdated refuses the change when the note has been edited since
+    // the time given.
+    function update(payload: string): string {
+      var data = store.payloadOf(payload)
+      var found = store.named(data)
+      if (found.error) return found.error
+      var id = found.note.id
+      if (data.ifUpdated !== undefined && data.ifUpdated !== found.note.updated) {
+        return store.refuse("changed", "the note was edited in the meantime")
+      }
+      if (data.append !== undefined) {
+        data.body = found.note.body === "" ? String(data.append) : found.note.body.replace(/\n+$/, "") + "\n" + data.append
+      }
+      var bad = store.invalid(data)
+      if (bad) return bad
+      if (data.body !== undefined) store.setBody(id, data.body)
+      if (data.color !== undefined) store.setColor(id, data.color)
+      if (data.size !== undefined) store.setSize(id, data.size)
+      if (data.pin !== undefined) store.setPinned(id, data.pin === true)
+      if (data.open === "write" || data.open === "preview") store.reveal(id, data.open)
+      return store.answer({ ok: true, id: id, note: store.get(id) })
+    }
+
+    // payload: { id }. The note that was removed comes back in the answer.
+    function remove(payload: string): string {
+      var found = store.named(store.payloadOf(payload))
+      if (found.error) return found.error
+      store.removeNote(found.note.id)
+      return store.answer({ ok: true, id: found.note.id, note: found.note })
+    }
+
+    // Brings a note up in the panel. payload: { id, mode? } ("write", the
+    // default, or "preview").
+    function show(payload: string): string {
+      var data = store.payloadOf(payload)
+      var found = store.named(data)
+      if (found.error) return found.error
+      store.reveal(found.note.id, data.mode === "preview" ? "preview" : "write")
+      return store.answer({ ok: true, id: found.note.id })
+    }
+
+    function open(): string {
+      if (shell) shell.summon(moduleId, "{}")
+      return store.answer({ ok: true, open: true })
+    }
+
+    function close(): string {
+      if (shell) shell.hide(moduleId)
+      return store.answer({ ok: true, open: false })
+    }
+
+    function toggle(): string {
+      if (shell) shell.toggle(moduleId, "{}")
+      return store.answer({ ok: true, open: shell ? shell.isPluginOpen(moduleId) === true : false })
+    }
+  }
+}
