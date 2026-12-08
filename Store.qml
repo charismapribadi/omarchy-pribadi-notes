@@ -151,6 +151,17 @@ QtObject {
     return get(id)
   }
 
+  // Gives a note another turn in the order, which is what places it on the
+  // board. It is not an edit: the note keeps its edited time.
+  function moveNote(id, to) {
+    var from = indexOf(id)
+    if (from < 0 || to < 0 || to >= store.notes.count || from === to) return false
+    store.notes.move(from, to, 1)
+    store.revision++
+    saveSoon()
+    return true
+  }
+
   // Sets one field of a note. Setting what it already has is not a change, and
   // must not move its edited time or lay the board out again.
   function assign(id, field, value) {

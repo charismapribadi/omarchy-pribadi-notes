@@ -47,6 +47,37 @@ TestCase {
     return item
   }
 
+  // The ids in the board's order, and the first note that is not pinned.
+  function order() {
+    var ids = []
+    for (var i = 0; i < storage.notes.count; i++) ids.push(storage.notes.get(i).noteId)
+    return ids.join(" ")
+  }
+  function firstLoose() {
+    for (var i = 0; i < storage.notes.count; i++) if (!storage.notes.get(i).pinned) return i
+    return -1
+  }
+  // Notes slide to their places, so what follows waits for them to arrive.
+  function move(key) {
+    keyClick(key, Qt.AltModifier | Qt.ShiftModifier)
+    wait(250)
+  }
+
+  // Hovers the note, takes its handle and carries it `columns` to the right.
+  // The button is still held after.
+  function drag(columns) {
+    var held = card()
+    mouseMove(held, held.width / 2, held.height / 2)
+    var grip = find(held, function(item) { return item.objectName === "grip" })
+    var from = grip.mapToItem(board, grip.width / 2, grip.height / 2)
+    seen.to = Qt.point(from.x + columns * (board.columnWidth + board.gap), from.y)
+    mouseMove(grip, grip.width / 2, grip.height / 2)
+    mousePress(grip, grip.width / 2, grip.height / 2)
+    mouseMove(board, from.x + 20, from.y, -1, Qt.LeftButton)
+    mouseMove(board, seen.to.x, seen.to.y, -1, Qt.LeftButton)
+  }
+  function drop() { mouseRelease(board, seen.to.x, seen.to.y) }
+
   // [name, what is done, what must then be true]
   readonly property var steps: [
     ["arrow selects a note", function() { keyClick(Qt.Key_Down) },
@@ -117,6 +148,72 @@ TestCase {
       function() { return preview.cfg.cornerRadius < seen.value }],
     ["prefix s goes back", function() { prefix(); keyClick(Qt.Key_S) },
       function() { return board.view === "notes" }],
+    ["Alt+Shift+Left moves the note left", function() {
+        var at = firstLoose()
+        seen.id = storage.notes.get(at).noteId
+        seen.order = order()
+        board.cursorIndex = at
+        board.relayout()
+        wait(250)
+        seen.x = card().x
+        move(Qt.Key_Left)
+      },
+      function() { return order() !== seen.order && card().x < seen.x && board.cursorIndex === storage.indexOf(seen.id) }],
+    ["Alt+Shift+L moves it back to its column", function() { move(Qt.Key_L) },
+      function() { return card().x === seen.x }],
+    ["it moves while being written, and writing goes on", function() {
+        seen.order = order()
+        seen.body = note().body
+        card().begin(-1)
+        Qt.callLater(function() { move(Qt.Key_Left) })
+      },
+      function() { return order() !== seen.order && typing() && note().body === seen.body }],
+    ["unpinned notes stay under the pinned ones", function() {
+        board.focusKeys()
+        board.cursorIndex = storage.indexOf(seen.id)
+        for (var i = 0; i < 6; i++) { move(Qt.Key_Left); move(Qt.Key_Up) }
+      },
+      function() { return !note().pinned && storage.indexOf(seen.id) >= firstLoose() }],
+    ["a search keeps the notes where they are", function() {
+        seen.order = order()
+        board.query = "e"
+        board.cursorIndex = board.shownNotes()[0]
+        move(Qt.Key_Right)
+        board.query = ""
+      },
+      function() { return order() === seen.order }],
+    ["dragging the handle shows where the note would land", function() {
+        // The one furthest right, so that there is room to carry it left.
+        seen.id = storage.notes.get(firstLoose()).noteId
+        for (var i = firstLoose(); i < storage.notes.count; i++) {
+          var id = storage.notes.get(i).noteId
+          if (board.cardFor(id).x > card().x) seen.id = id
+        }
+        seen.order = order()
+        seen.updated = note().updated
+        board.relayout()
+        wait(250)
+        drag(-2)
+      },
+      function() { return board.dragId === seen.id && board.dragTo !== board.dragFrom && order() === seen.order }],
+    ["escape puts it back", function() { keyClick(Qt.Key_Escape); drop() },
+      function() { return board.dragId === "" && order() === seen.order && preview.closes === 0 }],
+    ["dropping it moves it, without editing it", function() { drag(-2); drop() },
+      function() { return board.dragId === "" && order() !== seen.order && note().updated === seen.updated && !note().pinned }],
+    ["the new order is saved", function() { wait(500) },
+      function() { return JSON.parse(storage.fileText).notes.map(function(n) { return n.id }).join(" ") === order() }],
+    ["holding a note at the bottom edge scrolls the list", function() {
+        board.relayout()
+        wait(250)
+        seen.scrolled = page(card()).contentY
+        drag(0)
+        seen.to = Qt.point(seen.to.x, board.height - 4)
+        mouseMove(board, seen.to.x, seen.to.y, -1, Qt.LeftButton)
+        wait(250)
+      },
+      function() { return page(card()).contentY > seen.scrolled }],
+    ["and escape leaves the order as it was saved", function() { seen.order = order(); keyClick(Qt.Key_Escape); drop() },
+      function() { return board.dragId === "" && order() === seen.order && preview.closes === 0 }],
     ["another prefix from the settings", function() {
         preview.change("prefix", "ctrl+b")
         keyClick(Qt.Key_B, Qt.ControlModifier)

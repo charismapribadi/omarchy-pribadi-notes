@@ -15,6 +15,7 @@ PanelKeyCatcher {
   blocked: board ? board.keysClaimed === true : false
   onCloseRequested: {
     if (!board) root.leave()
+    else if (board.dragId !== "") board.endDrag(false)
     else if (board.helpOpen) board.helpOpen = false
     else if (board.view === "style") board.view = "notes"
     else if (board.query !== "") board.query = ""

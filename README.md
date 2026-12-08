@@ -35,7 +35,7 @@ An agent you let read your notes sends what it reads to its model provider, as w
 - **Private.** One file on your machine. No account, no cloud, no telemetry.
 - **Light.** Nothing runs on a timer while the board is closed.
 
-Also: search as you type, pin notes to the top, make a note span two columns, notes saved as you write, and an interface that follows your Omarchy theme and language (English and Indonesian included).
+Also: search as you type, pin notes to the top, drag notes into the order you want, make a note span two columns, notes saved as you write, and an interface that follows your Omarchy theme and language (English and Indonesian included).
 
 ## Contents
 
@@ -164,6 +164,8 @@ The command hands a note's text to the shell in a file in `$XDG_RUNTIME_DIR` tha
 
 Hover a note for its buttons: pin, color, wide or narrow, show the source and delete. While you edit, they change to bold, italic, checklist, bullet list and code.
 
+To move a note, hover it, then hold the four-arrow handle in its top right corner and drag. The outline shows where the note will land, and `Esc` puts it back. Each note goes under the shortest column, so you are choosing its turn in the order rather than a free position. Pinned notes move among themselves, and so do the others. A search hides the handle: clear it to move notes.
+
 Notes are saved as you type. A note holds up to 20,000 characters, and the board up to 500 notes.
 
 ## Key bindings
@@ -193,6 +195,7 @@ Without the prefix:
 | --- | --- |
 | Arrow keys or `h` `j` `k` `l` | Select a note |
 | `Enter` | Edit it |
+| `Alt+Shift` with an arrow key or `h` `j` `k` `l` | Move the note that way, also while writing |
 | `/` or `Ctrl+F` | Search |
 | `Ctrl+N` | New note |
 | `Delete` or `x`, twice | Delete it |

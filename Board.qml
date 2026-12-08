@@ -5,6 +5,7 @@ import qs.Ui
 import "./components"
 import "./lib/Glyphs.mjs" as Glyphs
 import "./lib/Keymap.mjs" as Keymap
+import "./lib/Layout.mjs" as Layout
 import "./lib/Notes.mjs" as Notes
 import "./lib/Settings.mjs" as Settings
 
@@ -73,6 +74,23 @@ Item {
   property bool laying: false
   property bool again: false
 
+  // A search shows only some of the notes, with no telling where among the
+  // rest a moved one would land.
+  readonly property bool canReorder: view === "notes" && !helpOpen && query.trim() === ""
+
+  // The note being dragged, or "". The model keeps its order until the note is
+  // dropped; until then only the layout shows it at `dragTo`.
+  property string dragId: ""
+  property int dragFrom: -1
+  property int dragTo: -1
+  // The turns it may take, and where each would show it.
+  property var dragPlaces: []
+  // The pointer in the list's window, and in the note it holds.
+  property point dragPointer
+  property point dragGrip
+  // Where the note would land.
+  property rect dropRect
+
   Component.onCompleted: {
     relayout()
     Qt.callLater(board.takeFocusRequest)
@@ -82,6 +100,8 @@ Item {
     target: board.store
     ignoreUnknownSignals: true
     function onRevisionChanged() {
+      // The notes are no longer the ones the drag was measured on.
+      board.endDrag(false)
       board.queueLayout()
       Qt.callLater(board.checkEditing)
     }
@@ -91,15 +111,25 @@ Item {
     if (active) Qt.callLater(board.takeFocusRequest)
     else board.reset()
   }
-  onColumnsChanged: queueLayout()
-  onColumnWidthChanged: queueLayout()
-  onMaxCardHeightChanged: queueLayout()
+  onColumnsChanged: relayoutAnew()
+  onColumnWidthChanged: relayoutAnew()
+  onMaxCardHeightChanged: relayoutAnew()
+  onHelpOpenChanged: endDrag(false)
   onQueryChanged: {
+    endDrag(false)
     cursorIndex = -1
     flick.contentY = 0
     queueLayout()
   }
-  onViewChanged: flick.contentY = 0
+  onViewChanged: {
+    endDrag(false)
+    flick.contentY = 0
+  }
+
+  function relayoutAnew() {
+    endDrag(false)
+    queueLayout()
+  }
 
   Commons.Translations {
     id: strings
@@ -410,6 +440,19 @@ Item {
       height: board.gridHeight
       visible: board.view === "notes" && !message.failed
 
+      // Where the note being dragged would land.
+      Rectangle {
+        visible: board.dragId !== ""
+        x: board.dropRect.x
+        y: board.dropRect.y
+        width: board.dropRect.width
+        height: board.dropRect.height
+        radius: Style.space(12)
+        color: Qt.alpha(board.ink, 0.08)
+        border.width: Math.max(2, Style.space(2))
+        border.color: Qt.alpha(Commons.Color.accent, 0.7)
+      }
+
       Repeater {
         id: repeater
         model: board.store ? board.store.notes : null
@@ -482,6 +525,41 @@ Item {
     }
   }
 
+  // The list moves while a note is held at its top or bottom edge.
+  Timer {
+    interval: 16
+    repeat: true
+    running: board.dragId !== ""
+    onTriggered: {
+      var edge = Style.space(48)
+      var y = board.dragPointer.y
+      var push = y < edge ? y - edge : Math.max(0, y - (flick.height - edge))
+      if (push === 0) return
+      var end = Math.max(0, flick.contentHeight - flick.height)
+      flick.contentY = Math.max(0, Math.min(end, flick.contentY + Math.max(-edge, Math.min(edge, push)) / 3))
+    }
+  }
+
+  // The held note stays under the pointer when the list moves under both.
+  Connections {
+    target: flick
+    function onContentYChanged() { board.followPointer() }
+  }
+
+  // The keys that move a note, as Herdr moves a tab. Window shortcuts, so they
+  // work while a note is being written, and are not read as moving the cursor.
+  component Mover: Shortcut {
+    property int dx: 0
+    property int dy: 0
+    enabled: board.active
+    context: Qt.WindowShortcut
+    onActivated: board.shift(dx, dy)
+  }
+  Mover { sequences: ["Alt+Shift+Left", "Alt+Shift+H"]; dx: -1 }
+  Mover { sequences: ["Alt+Shift+Right", "Alt+Shift+L"]; dx: 1 }
+  Mover { sequences: ["Alt+Shift+Up", "Alt+Shift+K"]; dy: -1 }
+  Mover { sequences: ["Alt+Shift+Down", "Alt+Shift+J"]; dy: 1 }
+
   // -------------------------------------------------------------- key extras
 
   PrefixKeys {
@@ -528,19 +606,8 @@ Item {
 
   // ----------------------------------------------------------------- layout
 
-  // The column a note of `span` columns fits best in: the one whose lowest
-  // note is highest.
-  function lowest(bottom, span) {
-    var best = 0
-    var bestRoom = Infinity
-    for (var c = 0; c + span <= bottom.length; c++) {
-      var room = Math.max(bottom[c], bottom[c + span - 1])
-      if (room < bestRoom) {
-        best = c
-        bestRoom = room
-      }
-    }
-    return best
+  function span(card) {
+    return card.size === "wide" && board.columns > 1 ? 2 : 1
   }
 
   // One pass over the board for any number of changes made together. Every
@@ -564,23 +631,31 @@ Item {
     var bottom = []
     var found = 0
     for (var c = 0; c < board.columns; c++) bottom.push(0)
-    for (var i = 0; i < count; i++) {
-      var card = repeater.itemAt(i)
+    var order = []
+    for (var n = 0; n < count; n++) order.push(n)
+    var dragged = board.dragId !== "" && board.dragFrom < count ? board.dragFrom : -1
+    if (dragged >= 0) {
+      order.splice(dragged, 1)
+      order.splice(board.dragTo, 0, dragged)
+    }
+    for (var i = 0; i < order.length; i++) {
+      var card = repeater.itemAt(order[i])
       if (!card || !card.matches) continue
       found++
-      var span = card.size === "wide" && board.columns > 1 ? 2 : 1
-      var at = lowest(bottom, span)
-      card.width = span === 2 ? width * 2 + gap : width
+      var wide = span(card)
+      card.width = wide === 2 ? width * 2 + gap : width
       card.maxHeight = board.maxCardHeight
-      card.x = at * (width + gap)
-      var top = Math.max(bottom[at], bottom[at + span - 1])
-      card.y = top
-      card.targetY = top
       card.height = Math.min(card.implicitHeight, card.maxHeight)
-      // From where the note is going, not card.y: that is where it is now, on
-      // its way there.
-      var edge = top + card.height + gap
-      for (var s = 0; s < span; s++) bottom[at + s] = edge
+      var at = Layout.put(bottom, wide, card.height, gap)
+      var x = at.column * (width + gap)
+      card.targetY = at.top
+      // The note in hand stays there: only its landing place is laid out.
+      if (order[i] === dragged) {
+        board.dropRect = Qt.rect(x, at.top, card.width, card.height)
+        continue
+      }
+      card.x = x
+      card.y = at.top
     }
     var tallest = 0
     for (var t = 0; t < bottom.length; t++) tallest = Math.max(tallest, bottom[t])
@@ -603,6 +678,90 @@ Item {
     else if (bottom > flick.contentY + flick.height - board.gap) {
       flick.contentY = Math.min(lowest, bottom - flick.height + board.gap)
     }
+  }
+
+  // ---------------------------------------------------------------- reorder
+
+  // Where the note at `at` would be for every turn it may take.
+  function placesFor(at) {
+    var items = []
+    var pinned = []
+    for (var i = 0; i < repeater.count; i++) {
+      var card = repeater.itemAt(i)
+      items.push({ span: span(card), height: card.height })
+      pinned.push(card.pinned)
+    }
+    return Layout.slots(items, at, Layout.range(pinned, at), columns, gap)
+  }
+
+  // `x` and `y` are where the pointer is on `item`, `grip` where it first took
+  // hold of the note.
+  function startDrag(id, item, x, y, grip) {
+    if (!canReorder || dragId !== "") return
+    // Escape must reach the board, and no other note stays open meanwhile.
+    focusKeys()
+    collapse()
+    relayout()
+    var at = store.indexOf(id)
+    if (at < 0) return
+    dragPlaces = placesFor(at)
+    dragFrom = at
+    dragTo = at
+    dragGrip = grip
+    var card = repeater.itemAt(at)
+    dropRect = Qt.rect(card.x, card.targetY, card.width, card.height)
+    dragId = id
+    cursorIndex = -1
+    dragMove(item, x, y)
+  }
+
+  function dragMove(item, x, y) {
+    if (dragId === "") return
+    dragPointer = item.mapToItem(flick, x, y)
+    followPointer()
+  }
+
+  function followPointer() {
+    var card = dragId !== "" ? cardFor(dragId) : null
+    if (!card) return
+    card.x = dragPointer.x - grid.x - dragGrip.x
+    card.y = dragPointer.y + flick.contentY - grid.y - dragGrip.y
+    var to = Layout.nearest(dragPlaces, dragFrom, card.x, card.y, columnWidth + gap)
+    if (to === dragTo) return
+    dragTo = to
+    relayout()
+  }
+
+  // With `keep` the note stays where it was shown; without, it goes back.
+  function endDrag(keep) {
+    if (dragId === "") return
+    var id = dragId
+    var to = dragTo
+    dragId = ""
+    dragFrom = -1
+    dragTo = -1
+    dragPlaces = []
+    if (keep) store.moveNote(id, to)
+    cursorIndex = store.indexOf(id)
+    relayout()
+    flick.returnToBounds()
+  }
+
+  // Moves the note in hand one place on screen.
+  function shift(dx, dy) {
+    if (view !== "notes" || helpOpen || dragId !== "") return
+    var card = noteInHand()
+    if (!card) return
+    if (!canReorder) {
+      notice.text = strings.t("keys.noMove")
+      notice.restart()
+      return
+    }
+    collapse()
+    var id = card.noteId
+    var at = card.index
+    var to = Layout.toward(placesFor(at), at, dx, dy)
+    if (to >= 0 && store.moveNote(id, to)) follow(id)
   }
 
   // ---------------------------------------------------------------- session
@@ -674,6 +833,7 @@ Item {
 
   // The panel closed: nothing stays open or half done for the next time.
   function reset() {
+    endDrag(false)
     helpOpen = false
     notice.text = ""
     for (var i = 0; i < repeater.count; i++) {

@@ -56,6 +56,10 @@ Item {
   property bool armed: false
   property bool picking: false
   property bool hovered: false
+  // The note is being dragged to another place.
+  readonly property bool dragging: !!owner && owner.dragId === noteId
+  // The handle that drags it can be taken hold of.
+  readonly property bool movable: !!owner && owner.canReorder && !editing && !armed && !picking
   // Where the board last put the note, which y is on its way to.
   property real targetY: 0
   // Positions are not animated until the note has been placed once.
@@ -100,17 +104,19 @@ Item {
   // The note as tall as its text, uncapped: the board caps the height.
   implicitHeight: Math.max(Style.space(120), room + page.implicitHeight + footerGap * 2 + footerHeight)
 
-  // A note with its color picker open is drawn over the others.
-  z: picking ? 1 : 0
+  // A note being dragged, or with its color picker open, is drawn over the
+  // others.
+  z: dragging ? 2 : picking ? 1 : 0
+  opacity: dragging ? 0.92 : 1
 
   Component.onCompleted: Qt.callLater(function() { card.placed = true })
 
   Behavior on x {
-    enabled: card.placed
+    enabled: card.placed && !card.dragging
     NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic }
   }
   Behavior on y {
-    enabled: card.placed
+    enabled: card.placed && !card.dragging
     NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic }
   }
   // The width is not animated: the text would be wrapped again on every frame.
@@ -445,6 +451,76 @@ Item {
     gradient: Gradient {
       GradientStop { position: 0; color: Qt.alpha(card.paperColor, 0) }
       GradientStop { position: 1; color: card.paperColor }
+    }
+  }
+
+  // ------------------------------------------------------------------ handle
+
+  // In the top corner while the pointer is on the note: hold it and drag to
+  // move the note. Built with the tools, the first time they are wanted.
+  Loader {
+    x: parent.width - width - Style.space(6)
+    y: Style.space(6)
+    width: Style.space(26)
+    height: width
+    active: card.tooled
+    sourceComponent: Rectangle {
+      objectName: "grip"
+      visible: card.movable
+      opacity: card.hovered || card.dragging || grip.pressed ? 1 : 0
+      radius: Style.space(7)
+      // Paper under the glyph: the note's text may run beneath it.
+      color: card.paperColor
+      Behavior on opacity {
+        NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic }
+      }
+
+      Rectangle {
+        anchors.fill: parent
+        radius: parent.radius
+        color: Qt.alpha(card.inkColor, grip.pressed ? 0.18 : grip.containsMouse ? 0.11 : 0)
+      }
+      Text {
+        anchors.centerIn: parent
+        textFormat: Text.PlainText
+        text: Glyphs.MOVE
+        color: Qt.alpha(card.inkColor, 0.72)
+        font.family: Style.font.family
+        font.pixelSize: Style.space(14)
+      }
+      MouseArea {
+        id: grip
+        property point from
+        anchors.fill: parent
+        hoverEnabled: true
+        // The list under the note must not take the drag for a scroll.
+        preventStealing: true
+        cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+        onPressed: function(mouse) { grip.from = grip.mapToItem(card, mouse.x, mouse.y) }
+        onPositionChanged: function(mouse) {
+          if (!grip.pressed) return
+          if (card.dragging) {
+            card.owner.dragMove(grip, mouse.x, mouse.y)
+            return
+          }
+          // A hand that only clicks moves a little too.
+          var now = grip.mapToItem(card, mouse.x, mouse.y)
+          if (Math.abs(now.x - grip.from.x) + Math.abs(now.y - grip.from.y) < Style.space(6)) return
+          card.owner.startDrag(card.noteId, grip, mouse.x, mouse.y, grip.from)
+        }
+        onReleased: if (card.dragging) card.owner.endDrag(true)
+        onCanceled: if (card.dragging) card.owner.endDrag(false)
+      }
+      Loader {
+        anchors.fill: parent
+        active: grip.containsMouse && !grip.pressed
+        sourceComponent: Item {
+          PanelToolTip {
+            visible: true
+            text: card.strings.t("note.move")
+          }
+        }
+      }
     }
   }
 
