@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.charismapribadi.pribadi-notes",
   "name": "Pribadi Notes",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Charisma Pribadi",
   "license": "MIT",
   "description": "AI-friendly Markdown sticky notes: a command line and an agent skill let your coding agent add, search and update them. Checklists, key bindings and your own colors. Notes are saved to ~/.local/share/omarchy-pribadi-notes/notes.json.",

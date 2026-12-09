@@ -25,7 +25,7 @@ Store {
   // plugin's own panel and nothing else.
   property var shell: null
 
-  readonly property string version: "1.0.0"
+  readonly property string version: "1.1.0"
 
   function answer(value) { return JSON.stringify(value) }
   function refuse(error, message) { return JSON.stringify({ ok: false, error: error, message: message }) }

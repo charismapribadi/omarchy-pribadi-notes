@@ -58,6 +58,8 @@ Also: search as you type, pin notes to the top, drag notes into the order you wa
 omarchy plugin add https://github.com/charismapribadi/omarchy-pribadi-notes --enable
 ```
 
+Pribadi Notes is also listed on the [Omarchy Plugin Marketplace](https://plugins.omarchy.org/plugin.html?id=io.github.charismapribadi.pribadi-notes).
+
 The installer asks where on the bar the note icon should go; the left side is preselected. To move it later, for example to the right:
 
 ```bash
