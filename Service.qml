@@ -2,6 +2,9 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+// Qualified: qs.Ui has a Panel of its own.
+import "." as Local
+import "./lib/Settings.mjs" as Settings
 import "./lib/Notes.mjs" as Notes
 import "./lib/Markdown.mjs" as Markdown
 import "./lib/Palette.mjs" as Palette
@@ -26,6 +29,57 @@ Store {
   property var shell: null
 
   readonly property string version: "1.1.0"
+
+  // The service shows the board itself, so that a replacement bar, which gets
+  // no access to services, can still open it. Its settings are read from the
+  // widget's entry in shell.json.
+  property var entry: ({})
+  readonly property var cfg: Settings.normalize(entry)
+  onCfgChanged: settings = cfg
+
+  function findEntry(node) {
+    if (!node || typeof node !== "object") return null
+    if (node.id === moduleId) return node
+    for (var key in node) {
+      var found = findEntry(node[key])
+      if (found) return found
+    }
+    return null
+  }
+
+  property FileView configFile: FileView {
+    path: Quickshell.env("HOME") + "/.config/omarchy/shell.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      try {
+        store.entry = store.findEntry(JSON.parse(text())) || {}
+      } catch (error) {
+        console.warn("pribadi-notes: shell.json could not be read")
+      }
+    }
+  }
+
+  function applyEntry(next) {
+    var changed = Settings.changed(next)
+    changed.id = moduleId
+    entry = changed
+    if (shell) shell.updateEntryInline(moduleId, changed)
+  }
+
+  property Item boardHost: Local.Panel {
+    manageIpc: false
+    moduleName: store.moduleId
+    store: store
+    cfg: store.cfg
+    onSettingChanged: function(key, value) {
+      var patch = {}
+      patch[key] = value
+      store.applyEntry(Settings.merge(store.entry, patch))
+    }
+    onResetRequested: store.applyEntry({ prefix: store.cfg.prefix })
+  }
 
   function answer(value) { return JSON.stringify(value) }
   function refuse(error, message) { return JSON.stringify({ ok: false, error: error, message: message }) }
@@ -67,7 +121,7 @@ Store {
   // bar picks that copy of it) and asks for the note in there.
   function reveal(id, mode) {
     if (id) requestFocus(id, mode)
-    if (shell) shell.summon(moduleId, "{}")
+    boardHost.open()
   }
 
   // Why the values in a payload cannot be used, as a refusal, or "". A bad
@@ -210,18 +264,18 @@ Store {
     }
 
     function open(): string {
-      if (shell) shell.summon(moduleId, "{}")
+      store.boardHost.open()
       return store.answer({ ok: true, open: true })
     }
 
     function close(): string {
-      if (shell) shell.hide(moduleId)
+      store.boardHost.close()
       return store.answer({ ok: true, open: false })
     }
 
     function toggle(): string {
-      if (shell) shell.toggle(moduleId, "{}")
-      return store.answer({ ok: true, open: shell ? shell.isPluginOpen(moduleId) === true : false })
+      store.boardHost.toggle()
+      return store.answer({ ok: true, open: store.boardHost.opened })
     }
   }
 }

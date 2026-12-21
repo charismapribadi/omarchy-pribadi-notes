@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -50,13 +51,15 @@ BarWidget {
   readonly property bool opened: panel.opened
   readonly property bool popoutSwitchClosing: panel.popoutSwitchClosing
 
-  function open() { panel.open() }
-  function close() { panel.close() }
-  function toggle() { panel.toggle() }
+  // Without the store (a replacement bar), the service shows the board.
+  function remote(method) { Quickshell.execDetached(["omarchy-shell", moduleName, method]) }
+  function open() { if (store) panel.open(); else remote("toggle") }
+  function close() { if (store) panel.close(); else remote("close") }
+  function toggle() { if (store) panel.toggle(); else remote("toggle") }
   function closeForPopoutSwitch() { panel.closeForPopoutSwitch() }
 
   function newNote() {
-    if (!store) return
+    if (!store) return remote("toggle")
     store.addNote({ body: "", color: cfg.defaultColor, focus: true })
     open()
   }
